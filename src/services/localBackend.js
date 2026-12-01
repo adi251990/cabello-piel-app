@@ -30,6 +30,7 @@ function defaultDb() {
     },
     messages: [],
     readReceipts: {}, // { [mobile]: { [chatId]: isoTimestamp } }
+    archivedChats: {},
     settings: {
       g: '#0e6232',
       p: '#6b214f',
@@ -51,6 +52,7 @@ function loadDb() {
     }
     const parsed = JSON.parse(raw);
     if (!parsed.readReceipts) parsed.readReceipts = {};
+    if (!parsed.archivedChats) parsed.archivedChats = {};
     parsed.messages = (parsed.messages || []).map((message, index) => ({
       ...message,
       id: message.id || `legacy-${index}-${message.time || ''}-${message.from || ''}`,
@@ -133,6 +135,7 @@ function buildUserChats(db, user) {
   const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
   const patients = Object.values(db.users).filter((u) => u.role === 'patient');
   const userReads = db.readReceipts[user.mobile] || {};
+  const archivedChats = db.archivedChats[user.mobile] || {};
 
   const chatMap = new Map();
 
@@ -146,6 +149,7 @@ function buildUserChats(db, user) {
         time: '',
         unreadCount: 0,
         peerAvailable: isPeerAvailable(db, chatId, user),
+        archived: Boolean(archivedChats[chatId]),
       });
     }
   };
@@ -263,6 +267,26 @@ export async function localApiCall(payload) {
     return buildUserChats(db, user);
   }
 
+  if (action === 'archiveChat') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    const [patientMobile, channel] = String(payload.chat || '').split('|');
+    if (
+      channel !== 'doctor' ||
+      db.users[patientMobile]?.role !== 'patient' ||
+      !buildUserChats(db, user).chats.some((chat) => chat.chat === payload.chat)
+    ) {
+      throw new Error('Only a patient’s Doctor conversation can be archived.');
+    }
+    if (!db.archivedChats[user.mobile]) db.archivedChats[user.mobile] = {};
+    if (payload.archived) {
+      db.archivedChats[user.mobile][payload.chat] = new Date().toISOString();
+    } else {
+      delete db.archivedChats[user.mobile][payload.chat];
+    }
+    saveDb(db);
+    return { ok: true, archived: Boolean(payload.archived) };
+  }
+
   if (action === 'availability') {
     user.available = Boolean(payload.available);
     saveDb(db);
@@ -357,6 +381,16 @@ export async function localApiCall(payload) {
       time: nowIso,
       replyTo,
     });
+    const [patientMobile, channel] = payload.chat.split('|');
+    if (user.role === 'patient' && channel === 'doctor' && user.mobile === patientMobile) {
+      Object.values(db.users)
+        .filter((account) => account.role === 'doctor')
+        .forEach((doctor) => {
+          if (db.archivedChats[doctor.mobile]) {
+            delete db.archivedChats[doctor.mobile][payload.chat];
+          }
+        });
+    }
     if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
     db.readReceipts[user.mobile][payload.chat] = nowIso;
     saveDb(db);

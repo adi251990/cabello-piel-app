@@ -461,6 +461,27 @@ select {
   transition: background 0.12s;
 }
 
+.chat-row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-row-action:hover,
+.chat-row-action:focus-visible {
+  background: var(--p2);
+  color: var(--p);
+  outline: none;
+}
+
 .chat-row:hover {
   background: #f6faf7;
 }

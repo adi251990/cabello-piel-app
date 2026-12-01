@@ -8,6 +8,8 @@ import {
   Eye,
   Bell,
   BellOff,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -28,6 +30,7 @@ export default function Sidebar({
   soundEnabled,
   onToggleSound,
   onToggleAvailability,
+  onArchiveChat,
 }) {
   const { session, logout } = useAuth();
   const { settings } = useSettings();
@@ -52,6 +55,7 @@ export default function Sidebar({
         { id: 'all', label: 'All Chats' },
         { id: 'patients', label: 'Patients' },
         { id: 'internal', label: 'Clinic Team' },
+        { id: 'archived', label: 'Archived' },
       ];
 
   const filteredChats = useMemo(() => {
@@ -65,7 +69,14 @@ export default function Sidebar({
           )
       )
       .filter((c) => {
-        if (filter !== 'all' && getChatCategory(c, session.role) !== filter) {
+        if (isDoctor && (filter === 'archived' ? !c.archived : c.archived)) {
+          return false;
+        }
+        if (
+          filter !== 'all' &&
+          filter !== 'archived' &&
+          getChatCategory(c, session.role) !== filter
+        ) {
           return false;
         }
         if (!q) return true;
@@ -73,7 +84,7 @@ export default function Sidebar({
         const preview = (c.text || '').toLowerCase();
         return name.includes(q) || preview.includes(q) || c.chat.toLowerCase().includes(q);
       });
-  }, [chats, team, session.role, search, filter]);
+  }, [chats, team, session.role, search, filter, isDoctor]);
 
   const roleText = isPatient
     ? 'Patient'
@@ -226,6 +237,20 @@ export default function Sidebar({
                     )}
                   </div>
                 </div>
+                {onArchiveChat && isDoctor && c.chat.split('|')[1] === 'doctor' && (
+                  <button
+                    type="button"
+                    className="chat-row-action"
+                    aria-label={`${c.archived ? 'Restore' : 'Archive'} chat for ${title}`}
+                    title={c.archived ? 'Restore chat to patient list' : 'Archive chat'}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onArchiveChat(c.chat, !c.archived);
+                    }}
+                  >
+                    {c.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                  </button>
+                )}
               </div>
             );
           })

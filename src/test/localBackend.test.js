@@ -99,4 +99,66 @@ describe('Local chat message actions', () => {
     expect(updated[0].text).toBe('Patient message');
     expect(updated[2].deletedAt).toBeTruthy();
   });
+
+  it('lets only the Doctor archive a patient thread without deleting its messages', async () => {
+    const doctor = await localApiCall({ a: 'login', mobile: '9999999999', pin: '1234' });
+    const patient = await localApiCall({
+      a: 'login',
+      mobile: '9876543210',
+      pin: '4321',
+      name: 'Aarav Sharma',
+    });
+    const chat = `${patient.mobile}|doctor`;
+    await localApiCall({ a: 'send', ...patient, chat, text: 'Keep this conversation.' });
+
+    await localApiCall({ a: 'archiveChat', ...doctor, chat, archived: true });
+    let doctorList = await localApiCall({ a: 'list', ...doctor });
+    expect(doctorList.chats.find((item) => item.chat === chat).archived).toBe(true);
+
+    const patientList = await localApiCall({ a: 'list', ...patient });
+    expect(patientList.chats.find((item) => item.chat === chat).archived).toBe(false);
+    expect((await localApiCall({ a: 'fetch', ...doctor, chat })).msgs).toHaveLength(1);
+
+    await expect(
+      localApiCall({ a: 'archiveChat', ...patient, chat, archived: true })
+    ).rejects.toThrow('Doctor access only.');
+
+    await localApiCall({ a: 'archiveChat', ...doctor, chat, archived: false });
+    doctorList = await localApiCall({ a: 'list', ...doctor });
+    expect(doctorList.chats.find((item) => item.chat === chat).archived).toBe(false);
+  });
+
+  it('restores an archived Doctor thread when the patient sends a new message', async () => {
+    const doctor = await localApiCall({ a: 'login', mobile: '9999999999', pin: '1234' });
+    const patient = await localApiCall({
+      a: 'login',
+      mobile: '9876543210',
+      pin: '4321',
+      name: 'Aarav Sharma',
+    });
+    const chat = `${patient.mobile}|doctor`;
+    const db = JSON.parse(localStorage.getItem('cpchat_local_db_v1'));
+    db.users['9999999998'] = {
+      mobile: '9999999998',
+      pin: '1234',
+      name: 'Dr. Other',
+      role: 'doctor',
+      registered: true,
+    };
+    localStorage.setItem('cpchat_local_db_v1', JSON.stringify(db));
+    const secondDoctor = await localApiCall({
+      a: 'login',
+      mobile: '9999999998',
+      pin: '1234',
+    });
+
+    await localApiCall({ a: 'archiveChat', ...doctor, chat, archived: true });
+    await localApiCall({ a: 'archiveChat', ...secondDoctor, chat, archived: true });
+    await localApiCall({ a: 'send', ...patient, chat, text: 'I have an update.' });
+
+    const doctorList = await localApiCall({ a: 'list', ...doctor });
+    const secondDoctorList = await localApiCall({ a: 'list', ...secondDoctor });
+    expect(doctorList.chats.find((item) => item.chat === chat).archived).toBe(false);
+    expect(secondDoctorList.chats.find((item) => item.chat === chat).archived).toBe(false);
+  });
 });
