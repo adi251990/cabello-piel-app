@@ -248,11 +248,21 @@ function ChatAppShell() {
         }
       }
     };
+    const onVisibilityChange = () => {
+      if (document.hidden) return;
+      loadList();
+      refreshSettings();
+      if (activeChatId) {
+        loadMessages(activeChatId);
+      }
+    };
     window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       clearInterval(timer);
       window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [session, activeChatId, loadList, loadMessages, refreshSettings]);
 

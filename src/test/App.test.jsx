@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { localApiCall } from '../services/localBackend';
 
 describe('App Integration', () => {
   beforeEach(() => {
@@ -79,6 +80,30 @@ describe('App Integration', () => {
       expect(
         screen.getAllByText('Hello Kavya, please share your scalp photo.').length
       ).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('refreshes the Doctor patient list after a cross-tab database update', async () => {
+    const doctor = await localApiCall({ a: 'login', mobile: '9999999999', pin: '1234' });
+    sessionStorage.setItem('cpchat', JSON.stringify(doctor));
+    render(<App />);
+
+    const patient = await localApiCall({
+      a: 'login',
+      mobile: '9123456789',
+      pin: '4321',
+      name: 'New Patient',
+    });
+    await localApiCall({
+      a: 'send',
+      ...patient,
+      chat: `${patient.mobile}|doctor`,
+      text: 'Hello, Doctor.',
+    });
+    window.dispatchEvent(new StorageEvent('storage', { key: 'cpchat_local_db_v1' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/New Patient \(9123456789\) ↔ Doctor/)).toBeInTheDocument();
     });
   });
 });
