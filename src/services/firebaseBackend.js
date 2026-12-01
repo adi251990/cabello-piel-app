@@ -314,13 +314,11 @@ export async function firebaseApiCall(payload) {
       throw new Error('Access denied: you are not a participant in this conversation.');
     }
 
-    const q = query(
-      collection(db, 'messages'),
-      where('chat', '==', payload.chat),
-      orderBy('time', 'asc')
-    );
+    const q = query(collection(db, 'messages'), where('chat', '==', payload.chat));
     const snap = await getDocs(q);
-    const allMsgs = snap.docs.map((d) => d.data());
+    const allMsgs = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
     const limit = Number(payload.limit) > 0 ? Number(payload.limit) : 30;
     const before = payload.before || '';
     const filtered = before ? allMsgs.filter((m) => m.time < before) : allMsgs;
@@ -563,13 +561,19 @@ export function subscribeFirebaseChats(session, onUpdate) {
 
 export function subscribeFirebaseMessages(chatId, limitCount, onUpdate) {
   const db = getFirebaseDb();
-  const q = query(
-    collection(db, 'messages'),
-    where('chat', '==', chatId),
-    orderBy('time', 'asc'),
-    fsLimit(limitCount)
+  const q = query(collection(db, 'messages'), where('chat', '==', chatId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const allMsgs = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+      const hasMore = allMsgs.length > limitCount;
+      const msgs = hasMore ? allMsgs.slice(allMsgs.length - limitCount) : allMsgs;
+      onUpdate({ msgs, hasMore });
+    },
+    (err) => {
+      console.error('Firestore message listener error:', err);
+    }
   );
-  return onSnapshot(q, (snap) => {
-    onUpdate(snap.docs.map((d) => d.data()));
-  });
 }

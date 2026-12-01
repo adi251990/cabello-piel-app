@@ -247,8 +247,10 @@ function ChatAppShell() {
         prevUnreadTotalRef.current = totalUnread;
       });
       const unsubMsgs = activeChatId
-        ? subscribeLiveMessages(activeChatId, PAGE_SIZE, (liveMsgs) => {
-            setMessages(liveMsgs);
+        ? subscribeLiveMessages(activeChatId, PAGE_SIZE, ({ msgs: liveMsgs, hasMore: more }) => {
+            if (activeChatIdRef.current !== activeChatId) return;
+            setMessages(liveMsgs || []);
+            setHasMore(Boolean(more));
             markChatRead(activeChatId);
           })
         : () => {};
