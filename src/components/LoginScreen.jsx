@@ -106,7 +106,12 @@ export default function LoginScreen() {
 
         <div className="err-msg">{error}</div>
 
-        <button className="btn" type="submit" disabled={loading}>
+        <button
+          className="btn"
+          type="submit"
+          disabled={loading}
+          title={needName ? 'Create your patient account and open clinic chat' : 'Sign in with your 10-digit mobile number and PIN'}
+        >
           <LogIn size={17} />
           {loading ? 'Signing in…' : needName ? 'Register & Log in' : 'Log in'}
         </button>
@@ -116,6 +121,7 @@ export default function LoginScreen() {
             href={CLINIC_WEBSITE}
             target="_blank"
             rel="noopener noreferrer"
+            title="Visit Dr. Prashant Innarkar's official clinic website"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
             <Globe size={14} />

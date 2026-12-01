@@ -578,6 +578,7 @@ export default function ChatWindow({
                 type="button"
                 className="quick-chip green"
                 onClick={() => setShowApptModal(true)}
+                title="Open appointment scheduler to book a visit by message"
               >
                 <Calendar size={13} />
                 Schedule Appointment
@@ -585,6 +586,7 @@ export default function ChatWindow({
               <button
                 type="button"
                 className="quick-chip"
+                title="Upload a skin or hair photo (auto-resized up to 1400px)"
                 onClick={() => {
                   if (fileInputRef.current) {
                     fileInputRef.current.accept = 'image/*';
@@ -598,6 +600,7 @@ export default function ChatWindow({
               <button
                 type="button"
                 className="quick-chip"
+                title="Attach a PDF lab test report (max 8 MB)"
                 onClick={() => {
                   if (fileInputRef.current) {
                     fileInputRef.current.accept = 'application/pdf';

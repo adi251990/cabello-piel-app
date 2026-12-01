@@ -129,7 +129,7 @@ export default function AdminModal({ onClose }) {
       <div className="modal-box" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <b>{isDoctor ? 'Admin Panel' : 'My Account'}</b>
-          <button type="button" className="modal-close" onClick={onClose}>
+          <button type="button" className="modal-close" onClick={onClose} title="Close panel">
             <X size={20} />
           </button>
         </div>
@@ -141,6 +141,7 @@ export default function AdminModal({ onClose }) {
               type="button"
               className={activeTab === t ? 'active' : ''}
               onClick={() => setActiveTab(t)}
+              title={`Open ${TAB_NAMES[t]} settings`}
             >
               {TAB_NAMES[t]}
             </button>

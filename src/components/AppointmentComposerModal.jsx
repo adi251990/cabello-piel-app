@@ -55,7 +55,7 @@ export default function AppointmentComposerModal({ onClose, onSendAppointment })
             <Calendar size={18} />
             <b>Schedule Appointment by Message</b>
           </div>
-          <button type="button" className="modal-close" onClick={onClose}>
+          <button type="button" className="modal-close" onClick={onClose} title="Close appointment form">
             <X size={20} />
           </button>
         </div>
@@ -114,7 +114,12 @@ export default function AppointmentComposerModal({ onClose, onSendAppointment })
             {formattedMessage}
           </div>
 
-          <button type="submit" className="btn" disabled={sending}>
+          <button
+            type="submit"
+            className="btn"
+            disabled={sending}
+            title="Send this appointment request into the active clinic chat"
+          >
             <Send size={15} />
             {sending ? 'Sending request…' : 'Send Appointment Request'}
           </button>

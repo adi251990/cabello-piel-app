@@ -142,6 +142,7 @@ export default function Sidebar({
               type="button"
               className={`pill ${filter === p.id ? 'active' : ''}`}
               onClick={() => setFilter(p.id)}
+              title={`Filter conversations: ${p.label}`}
             >
               {p.label}
             </button>
@@ -165,6 +166,7 @@ export default function Sidebar({
                 key={c.chat}
                 className={`chat-row ${isActive ? 'active' : ''}`}
                 onClick={() => onSelectChat(c)}
+                title={`${title}${!c.canPost ? ' (View-only supervisory access)' : ''}`}
               >
                 <div className={`chat-avatar ${isGreen ? 'green' : ''}`}>
                   {getAvatarInitials(title)}
@@ -179,13 +181,19 @@ export default function Sidebar({
                       {!c.canPost && (
                         <Eye
                           size={11}
+                          title="View-only thread"
                           style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }}
                         />
                       )}
                       {c.text || 'No messages yet'}
                     </div>
                     {unread > 0 && !isActive && (
-                      <span className="unread-badge">{unread > 99 ? '99+' : unread}</span>
+                      <span
+                        className="unread-badge"
+                        title={`${unread} unread message${unread > 1 ? 's' : ''}`}
+                      >
+                        {unread > 99 ? '99+' : unread}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -200,6 +208,7 @@ export default function Sidebar({
           href={CLINIC_WEBSITE}
           target="_blank"
           rel="noopener noreferrer"
+          title="Open Cabello-Piel Clinic website in a new tab"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
         >
           <Globe size={12} />
