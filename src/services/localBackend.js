@@ -1,0 +1,352 @@
+const DB_KEY = 'cpchat_local_db_v1';
+
+function defaultDb() {
+  return {
+    users: {
+      '9999999999': {
+        mobile: '9999999999',
+        pin: '1234',
+        name: 'Dr. Prashant Innarkar',
+        role: 'doctor',
+        registered: true,
+      },
+      '8888888888': {
+        mobile: '8888888888',
+        pin: '1234',
+        name: 'Clinic Reception',
+        role: 'staff',
+        registered: true,
+      },
+      '7777777777': {
+        mobile: '7777777777',
+        pin: '1234',
+        name: 'Clinic Pharmacy',
+        role: 'pharmacy',
+        registered: true,
+      },
+    },
+    messages: [],
+    files: {},
+    settings: {
+      g: '#0e6232',
+      p: '#6b214f',
+      status: '',
+      statusTo: 'all',
+      statusAt: '',
+      info: 'Cabello-Piel Hair, Skin & Laser Clinic\nDr. Prashant Innarkar\nWebsite: www.drprashantinnarkar.com\nSend skin/hair photos, PDF lab reports, or an appointment message anytime.',
+    },
+  };
+}
+
+function loadDb() {
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) {
+      const db = defaultDb();
+      localStorage.setItem(DB_KEY, JSON.stringify(db));
+      return db;
+    }
+    return JSON.parse(raw);
+  } catch {
+    return defaultDb();
+  }
+}
+
+function saveDb(db) {
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+  } catch (err) {
+    if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+      throw new Error(
+        'Browser storage is full. Please download a backup and clear old attachments, or connect Google Drive.'
+      );
+    }
+    throw err;
+  }
+}
+
+function getTeamMap(db) {
+  const team = {};
+  Object.values(db.users).forEach((u) => {
+    if (u.role === 'staff' || u.role === 'pharmacy') {
+      team[u.mobile] = { mobile: u.mobile, name: u.name, role: u.role, registered: u.registered };
+    }
+  });
+  return team;
+}
+
+function buildUserChats(db, user) {
+  const team = getTeamMap(db);
+  const staffList = Object.values(team).filter((t) => t.role === 'staff');
+  const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
+  const patients = Object.values(db.users).filter((u) => u.role === 'patient');
+
+  const chatMap = new Map();
+
+  const ensureChat = (chatId, canPost, name = '') => {
+    if (!chatMap.has(chatId)) {
+      chatMap.set(chatId, { chat: chatId, canPost, name, text: '', time: '' });
+    }
+  };
+
+  if (user.role === 'patient') {
+    ensureChat(`${user.mobile}|doctor`, true, user.name);
+    if (staffList.length) {
+      staffList.forEach((s) => ensureChat(`${user.mobile}|staff:${s.mobile}`, true, user.name));
+    } else {
+      ensureChat(`${user.mobile}|staff`, true, user.name);
+    }
+    if (pharmList.length) {
+      pharmList.forEach((p) => ensureChat(`${user.mobile}|pharmacy:${p.mobile}`, true, user.name));
+    } else {
+      ensureChat(`${user.mobile}|pharmacy`, true, user.name);
+    }
+  } else if (user.role === 'doctor') {
+    patients.forEach((pt) => {
+      ensureChat(`${pt.mobile}|doctor`, true, pt.name);
+      staffList.forEach((s) => ensureChat(`${pt.mobile}|staff:${s.mobile}`, false, pt.name));
+      pharmList.forEach((p) => ensureChat(`${pt.mobile}|pharmacy:${p.mobile}`, false, pt.name));
+    });
+    staffList.forEach((s) => ensureChat(`doctor|staff:${s.mobile}`, true));
+    pharmList.forEach((p) => ensureChat(`doctor|pharmacy:${p.mobile}`, true));
+    staffList.forEach((s) => {
+      pharmList.forEach((p) => ensureChat(`staff:${s.mobile}|pharmacy:${p.mobile}`, false));
+    });
+  } else if (user.role === 'staff') {
+    patients.forEach((pt) => {
+      ensureChat(`${pt.mobile}|staff:${user.mobile}`, true, pt.name);
+    });
+    ensureChat(`doctor|staff:${user.mobile}`, true);
+    pharmList.forEach((p) => ensureChat(`staff:${user.mobile}|pharmacy:${p.mobile}`, true));
+  } else if (user.role === 'pharmacy') {
+    patients.forEach((pt) => {
+      ensureChat(`${pt.mobile}|pharmacy:${user.mobile}`, true, pt.name);
+    });
+    ensureChat(`doctor|pharmacy:${user.mobile}`, true);
+    staffList.forEach((s) => ensureChat(`staff:${s.mobile}|pharmacy:${user.mobile}`, true));
+  }
+
+  db.messages.forEach((m) => {
+    if (chatMap.has(m.chat)) {
+      const entry = chatMap.get(m.chat);
+      entry.text = m.text || (m.fileName ? `📎 ${m.fileName}` : '');
+      entry.time = m.time;
+    }
+  });
+
+  return { chats: Array.from(chatMap.values()), team };
+}
+
+export async function localApiCall(payload) {
+  const db = loadDb();
+  const action = payload.a;
+
+  if (action === 'login') {
+    const mobile = String(payload.mobile || '').replace(/\D/g, '').slice(-10);
+    const pin = String(payload.pin || '').trim();
+    const name = String(payload.name || '').trim();
+
+    if (mobile.length !== 10 || !/^\d{4,6}$/.test(pin)) {
+      throw new Error('Enter a valid 10-digit mobile number and 4–6 digit PIN.');
+    }
+
+    const existing = db.users[mobile];
+    if (!existing) {
+      if (!name) return { needName: true };
+      db.users[mobile] = {
+        mobile,
+        pin,
+        name,
+        role: 'patient',
+        registered: true,
+      };
+      saveDb(db);
+      return { mobile, name, role: 'patient', token: `local-${mobile}` };
+    }
+
+    if (!existing.registered) {
+      existing.pin = pin;
+      if (name) existing.name = name;
+      existing.registered = true;
+      saveDb(db);
+    } else if (existing.pin !== pin) {
+      throw new Error('Incorrect PIN.');
+    }
+
+    return {
+      mobile: existing.mobile,
+      name: existing.name,
+      role: existing.role,
+      token: `local-${existing.mobile}`,
+    };
+  }
+
+  const user = db.users[payload.mobile];
+  if (!user) {
+    throw new Error('Session expired. Please log in again.');
+  }
+
+  if (action === 'list') {
+    return buildUserChats(db, user);
+  }
+
+  if (action === 'fetch') {
+    const { chats } = buildUserChats(db, user);
+    const target = chats.find((c) => c.chat === payload.chat);
+    if (!target) {
+      throw new Error('Access denied: you are not a participant in this conversation.');
+    }
+    const msgs = db.messages.filter((m) => m.chat === payload.chat);
+    return { msgs, canPost: target.canPost };
+  }
+
+  if (action === 'send') {
+    const { chats } = buildUserChats(db, user);
+    const target = chats.find((c) => c.chat === payload.chat);
+    if (!target) {
+      throw new Error('Access denied: conversation not found.');
+    }
+    if (!target.canPost) {
+      throw new Error('View-only conversation: you cannot post messages here.');
+    }
+
+    const cleanText = String(payload.text || '').trim();
+    if (!cleanText && !payload.file) {
+      throw new Error('Cannot send an empty message.');
+    }
+
+    let fileId = '';
+    let fileName = '';
+    let mime = '';
+    if (payload.file) {
+      fileId = `f_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      fileName = payload.file.name;
+      mime = payload.file.mime;
+      db.files[fileId] = { b64: payload.file.b64, mime, name: fileName };
+    }
+    db.messages.push({
+      chat: payload.chat,
+      from: user.mobile,
+      name: user.name,
+      role: user.role,
+      text: cleanText,
+      fileId,
+      fileName,
+      mime,
+      time: new Date().toISOString(),
+    });
+    saveDb(db);
+    return { ok: true };
+  }
+
+  if (action === 'file') {
+    const f = db.files[payload.id];
+    if (!f) throw new Error('File not found.');
+    return { b64: f.b64, mime: f.mime, name: f.name };
+  }
+
+  if (action === 'settings') {
+    const s = { ...db.settings };
+    if (s.statusTo && s.statusTo !== 'all' && s.statusTo !== user.role && user.role !== 'doctor') {
+      s.status = '';
+    }
+    return { settings: s, me: { role: user.role, name: user.name } };
+  }
+
+  if (action === 'saveSettings') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    db.settings = { ...db.settings, ...(payload.set || {}) };
+    if (payload.set && 'status' in payload.set) {
+      db.settings.statusAt = payload.set.status ? new Date().toISOString() : '';
+    }
+    saveDb(db);
+    return { settings: db.settings };
+  }
+
+  if (action === 'teamList') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    return { team: Object.values(getTeamMap(db)) };
+  }
+
+  if (action === 'teamSet') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    const m = String(payload.m || '').replace(/\D/g, '').slice(-10);
+    if (m.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
+    if (m === user.mobile) {
+      throw new Error('You cannot change your own Doctor role.');
+    }
+    if (payload.role === 'patient') {
+      if (db.users[m]) db.users[m].role = 'patient';
+    } else {
+      const cur = db.users[m] || { mobile: m, pin: '1234', registered: false };
+      db.users[m] = {
+        ...cur,
+        name: payload.name || cur.name || '',
+        role: payload.role,
+      };
+    }
+    saveDb(db);
+    return { ok: true };
+  }
+
+  if (action === 'resetPin') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    const m = String(payload.m || '').replace(/\D/g, '').slice(-10);
+    const pin = String(payload.pin || '').trim();
+    if (!db.users[m]) throw new Error('User not found.');
+    if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN must be 4–6 digits.');
+    db.users[m].pin = pin;
+    saveDb(db);
+    return { ok: true };
+  }
+
+  if (action === 'profile') {
+    if (payload.name !== undefined) {
+      const clean = String(payload.name).trim();
+      if (!clean) throw new Error('Name cannot be empty.');
+      user.name = clean;
+      saveDb(db);
+      return { name: user.name };
+    }
+    if (payload.oldPin !== undefined && payload.newPin !== undefined) {
+      if (user.pin !== String(payload.oldPin).trim()) {
+        throw new Error('Current PIN is incorrect.');
+      }
+      const np = String(payload.newPin).trim();
+      if (!/^\d{4,6}$/.test(np)) throw new Error('New PIN must be 4–6 digits.');
+      user.pin = np;
+      saveDb(db);
+      return { ok: true };
+    }
+  }
+
+  if (action === 'export') {
+    return {
+      messages: db.messages.map((m) => ({
+        time: m.time,
+        chat: m.chat,
+        fromMobile: m.from,
+        fromName: m.name,
+        fromRole: m.role,
+        text: m.text,
+        fileName: m.fileName,
+      })),
+    };
+  }
+
+  if (action === 'backup') {
+    const folder = `Cabello-Piel-Backup-${new Date().toISOString().slice(0, 10)}`;
+    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${folder}.json`;
+    a.click();
+    return {
+      messages: db.messages.length,
+      files: Object.keys(db.files).length,
+      folder,
+    };
+  }
+
+  throw new Error('Unsupported action.');
+}

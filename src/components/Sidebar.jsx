@@ -1,0 +1,186 @@
+import React, { useState, useMemo } from 'react';
+import { Search, Settings, UserCog, LogOut, Globe, Eye } from 'lucide-react';
+import { useAuth, ROLE_LABELS } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
+import { CLINIC_WEBSITE, CLINIC_WEBSITE_LABEL } from '../services/api';
+import {
+  getChatDisplayName,
+  getChatCategory,
+  getAvatarInitials,
+  formatShortTime,
+} from '../utils/chatHelpers';
+
+export default function Sidebar({
+  chats,
+  team,
+  activeChatId,
+  onSelectChat,
+  onOpenAdmin,
+}) {
+  const { session, logout } = useAuth();
+  const { settings } = useSettings();
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+
+  const isDoctor = session?.role === 'doctor';
+  const isPatient = session?.role === 'patient';
+
+  const filterPills = isPatient
+    ? [
+        { id: 'all', label: 'All' },
+        { id: 'doctor', label: 'Doctor' },
+        { id: 'staff', label: 'Clinic Staff' },
+        { id: 'pharmacy', label: 'Pharmacy' },
+      ]
+    : [
+        { id: 'all', label: 'All Chats' },
+        { id: 'patients', label: 'Patients' },
+        { id: 'internal', label: 'Clinic Team' },
+      ];
+
+  const filteredChats = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...chats]
+      .sort(
+        (a, b) =>
+          (b.time || '').localeCompare(a.time || '') ||
+          getChatDisplayName(a, session.role, team).localeCompare(
+            getChatDisplayName(b, session.role, team)
+          )
+      )
+      .filter((c) => {
+        if (filter !== 'all' && getChatCategory(c, session.role) !== filter) {
+          return false;
+        }
+        if (!q) return true;
+        const name = getChatDisplayName(c, session.role, team).toLowerCase();
+        const preview = (c.text || '').toLowerCase();
+        return name.includes(q) || preview.includes(q) || c.chat.toLowerCase().includes(q);
+      });
+  }, [chats, team, session.role, search, filter]);
+
+  const roleText = isPatient
+    ? 'Patient'
+    : `${ROLE_LABELS[session.role] || session.role}${isDoctor ? ' · all chats' : ''}`;
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-top">
+        <img src="/clinic-logo.jpg" alt="Cabello-Piel Clinic Logo" />
+        <div className="sidebar-user">
+          <b>{session.name}</b>
+          <small>{roleText}</small>
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onOpenAdmin}
+          title={isDoctor ? 'Admin panel' : 'My account'}
+        >
+          {isDoctor ? <Settings size={14} /> : <UserCog size={14} />}
+          <span>{isDoctor ? 'Admin' : 'Account'}</span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={logout}
+          title="Log out"
+        >
+          <LogOut size={14} />
+        </button>
+      </div>
+
+      {settings.status && (
+        <div className="status-banner">
+          <span>📢 {settings.status}</span>
+          {settings.statusAt && (
+            <small>{new Date(settings.statusAt).toLocaleString()}</small>
+          )}
+        </div>
+      )}
+
+      {settings.info && (
+        <details className="clinic-info">
+          <summary>Clinic information</summary>
+          <div className="clinic-info-body">{settings.info}</div>
+        </details>
+      )}
+
+      <div className="sidebar-search">
+        <div className="search-box">
+          <Search size={15} color="#7b6874" />
+          <input
+            type="text"
+            placeholder="Search chats, patients, or messages…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div className="filter-pills">
+          {filterPills.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`pill ${filter === p.id ? 'active' : ''}`}
+              onClick={() => setFilter(p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="chat-list">
+        {filteredChats.length === 0 ? (
+          <div style={{ padding: 24, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+            No matching conversations found.
+          </div>
+        ) : (
+          filteredChats.map((c) => {
+            const title = getChatDisplayName(c, session.role, team);
+            const isActive = activeChatId === c.chat;
+            const isGreen = c.chat.includes('doctor') || !c.canPost;
+            return (
+              <div
+                key={c.chat}
+                className={`chat-row ${isActive ? 'active' : ''}`}
+                onClick={() => onSelectChat(c)}
+              >
+                <div className={`chat-avatar ${isGreen ? 'green' : ''}`}>
+                  {getAvatarInitials(title)}
+                </div>
+                <div className="chat-row-body">
+                  <div className="chat-row-top">
+                    <b>{title}</b>
+                    {c.time && <time>{formatShortTime(c.time)}</time>}
+                  </div>
+                  <div className="chat-row-preview">
+                    {!c.canPost && (
+                      <Eye
+                        size={11}
+                        style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }}
+                      />
+                    )}
+                    {c.text || 'No messages yet'}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <footer className="sidebar-footer">
+        <a
+          href={CLINIC_WEBSITE}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+        >
+          <Globe size={12} />
+          {CLINIC_WEBSITE_LABEL}
+        </a>
+      </footer>
+    </aside>
+  );
+}
