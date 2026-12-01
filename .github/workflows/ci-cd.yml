@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: https://drprashantinnarkar.com/cabello-piel-app/
+      url: https://drprashantinnarkar/cabello-piel-app/
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
