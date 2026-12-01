@@ -467,6 +467,51 @@ export default function AdminModal({ onClose }) {
               <p style={{ marginTop: 0 }}>
                 Logged in as <b>+91 {session.mobile}</b>
               </p>
+
+              <label>My Availability Status</label>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border: '1.5px solid #cdb9c6',
+                  marginBottom: 12,
+                  background: '#faf6f8',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+                  <span
+                    className={`status-dot ${session.available === false ? 'dot-offline' : 'dot-online'}`}
+                  />
+                  {session.available === false ? 'Unavailable' : 'Available'}
+                </span>
+                <button
+                  type="button"
+                  className="small-btn"
+                  title="Switch your own availability status between Available and Unavailable"
+                  onClick={async () => {
+                    const nextAvailable = session.available === false;
+                    try {
+                      const res = await apiCall(
+                        { a: 'availability', available: nextAvailable },
+                        session
+                      );
+                      updateSessionProfile({ available: res.available });
+                      setFeedback(
+                        `Your status is now ${res.available ? 'Available' : 'Unavailable'}.`
+                      );
+                    } catch (err) {
+                      setFeedback(err.message);
+                    }
+                  }}
+                >
+                  {session.available === false ? 'Mark Available' : 'Mark Unavailable'}
+                </button>
+              </div>
+
               <label>Change display name</label>
               <input
                 type="text"

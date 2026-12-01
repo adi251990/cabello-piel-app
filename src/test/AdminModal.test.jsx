@@ -65,4 +65,39 @@ describe('AdminModal', () => {
       expect(screen.getByText('Nurse Anita')).toBeInTheDocument();
     });
   });
+
+  it('allows any entity (e.g. Staff or Patient) to mark itself Available or Unavailable', async () => {
+    localStorage.setItem(
+      'cpchat_local_db_v1',
+      JSON.stringify({
+        users: {
+          '9876543210': {
+            mobile: '9876543210',
+            pin: '1234',
+            name: 'Aarav Sharma',
+            role: 'patient',
+            registered: true,
+            available: true,
+          },
+        },
+        messages: [],
+        readReceipts: {},
+        settings: { g: '#0e6232', p: '#6b214f', status: '', statusTo: 'all', info: '' },
+      })
+    );
+
+    const user = userEvent.setup();
+    renderAdmin('patient');
+
+    await user.click(screen.getByRole('button', { name: /Mark Unavailable/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Your status is now Unavailable/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Mark Available/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Mark Available/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Your status is now Available/i)).toBeInTheDocument();
+    });
+  });
 });
