@@ -81,6 +81,13 @@ describe('App Integration', () => {
         screen.getAllByText('Hello Kavya, please share your scalp photo.').length
       ).toBeGreaterThanOrEqual(2);
     });
+
+    // Re-clicking the same active chat tile must keep messages visible
+    await user.click(screen.getByText(/Kavya Nair \(9876543210\) ↔ Doctor/));
+    expect(screen.queryByText(/No messages yet/i)).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText('Hello Kavya, please share your scalp photo.').length
+    ).toBeGreaterThanOrEqual(2);
   });
 
   it('refreshes the Doctor patient list after a cross-tab database update', async () => {

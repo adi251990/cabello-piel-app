@@ -300,6 +300,10 @@ function ChatAppShell() {
   }, [session, activeChatId, loadList, loadMessages, refreshSettings]);
 
   const handleSelectChat = (chatObj) => {
+    if (chatObj.chat === activeChatIdRef.current) {
+      markChatRead(chatObj.chat);
+      return;
+    }
     activeChatIdRef.current = chatObj.chat;
     setActiveChatId(chatObj.chat);
     setActiveChatFallback(chatObj);
