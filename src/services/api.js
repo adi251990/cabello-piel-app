@@ -106,7 +106,28 @@ export async function prepareAttachment(file) {
     };
   }
 
-  throw new Error('Only skin/hair photos (images) and lab test reports (PDF) can be sent.');
+  if (file.type.startsWith('audio/')) {
+    const b64 = await blobToBase64(file);
+    return {
+      name: file.name || `voice-note-${Date.now()}.webm`,
+      mime: file.type || 'audio/webm',
+      b64,
+      previewUrl: URL.createObjectURL(file),
+    };
+  }
+
+  throw new Error(
+    'Only skin/hair photos (images), lab test reports (PDF), and voice notes (audio) can be sent.'
+  );
+}
+
+export function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(new Error('Could not read audio recording.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 // Direct media streaming + IndexedDB offline blob cache (replaces localStorage for files)

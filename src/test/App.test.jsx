@@ -1,0 +1,77 @@
+import React from 'react';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import App from '../App';
+
+describe('App Integration', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('allows Doctor login, selecting a patient chat, and sending a message', async () => {
+    const user = userEvent.setup();
+    // Seed one patient first
+    localStorage.setItem(
+      'cpchat_local_db_v1',
+      JSON.stringify({
+        users: {
+          '9999999999': {
+            mobile: '9999999999',
+            pin: '1234',
+            name: 'Dr. Prashant Innarkar',
+            role: 'doctor',
+            registered: true,
+          },
+          '8888888888': {
+            mobile: '8888888888',
+            pin: '1234',
+            name: 'Clinic Reception',
+            role: 'staff',
+            registered: true,
+          },
+          '7777777777': {
+            mobile: '7777777777',
+            pin: '1234',
+            name: 'Clinic Pharmacy',
+            role: 'pharmacy',
+            registered: true,
+          },
+          '9876543210': {
+            mobile: '9876543210',
+            pin: '1234',
+            name: 'Kavya Nair',
+            role: 'patient',
+            registered: true,
+          },
+        },
+        messages: [],
+        readReceipts: {},
+        settings: { g: '#0e6232', p: '#6b214f', status: '', statusTo: 'all', info: '' },
+      })
+    );
+
+    render(<App />);
+
+    await user.type(screen.getByPlaceholderText(/10-digit mobile number/i), '9999999999');
+    await user.type(screen.getByPlaceholderText(/PIN/i), '1234');
+    await user.click(screen.getByRole('button', { name: /Log in/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Kavya Nair \(9876543210\) ↔ Doctor/)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText(/Kavya Nair \(9876543210\) ↔ Doctor/));
+
+    const box = await screen.findByPlaceholderText(/Type a message or record a voice note/i);
+    await user.type(box, 'Hello Kavya, please share your scalp photo.');
+    await user.click(screen.getByTitle(/Send message/i));
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Hello Kavya, please share your scalp photo.').length
+      ).toBeGreaterThanOrEqual(2);
+    });
+  });
+});

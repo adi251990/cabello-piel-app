@@ -1,0 +1,87 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AuthProvider } from '../context/AuthContext';
+import { SettingsProvider } from '../context/SettingsContext';
+import Sidebar from '../components/Sidebar';
+
+function renderSidebar(props = {}) {
+  sessionStorage.setItem(
+    'cpchat',
+    JSON.stringify({ mobile: '9999999999', name: 'Dr. Prashant Innarkar', role: 'doctor', token: 't' })
+  );
+
+  const chats = [
+    {
+      chat: '9876543210|doctor',
+      name: 'Aarav Sharma',
+      canPost: true,
+      text: 'Scalp photo attached',
+      time: new Date().toISOString(),
+      unreadCount: 3,
+    },
+    {
+      chat: 'doctor|staff:8888888888',
+      canPost: true,
+      text: 'Schedule updated',
+      time: new Date().toISOString(),
+      unreadCount: 0,
+    },
+  ];
+
+  const team = {
+    '8888888888': { mobile: '8888888888', name: 'Clinic Reception', role: 'staff' },
+  };
+
+  return render(
+    <AuthProvider>
+      <SettingsProvider>
+        <Sidebar
+          chats={chats}
+          team={team}
+          activeChatId={null}
+          onSelectChat={vi.fn()}
+          onOpenAdmin={vi.fn()}
+          soundEnabled={true}
+          onToggleSound={vi.fn()}
+          {...props}
+        />
+      </SettingsProvider>
+    </AuthProvider>
+  );
+}
+
+describe('Sidebar', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('renders Doctor role, unread badges, and filters chats by search', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+
+    expect(screen.getByText(/Dr\. Prashant Innarkar/)).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText(/Aarav Sharma/)).toBeInTheDocument();
+    expect(screen.getByText(/Clinic Reception/)).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText(/Search chats/i), 'Aarav');
+    expect(screen.getByText(/Aarav Sharma/)).toBeInTheDocument();
+    expect(screen.queryByText(/Clinic Reception/)).not.toBeInTheDocument();
+  });
+
+  it('triggers sound toggle and admin modal callbacks', async () => {
+    const user = userEvent.setup();
+    const onToggleSound = vi.fn();
+    const onOpenAdmin = vi.fn();
+    renderSidebar({ onToggleSound, onOpenAdmin });
+
+    await user.click(screen.getByTitle(/Mute notifications/i));
+    expect(onToggleSound).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTitle(/Admin panel/i));
+    expect(onOpenAdmin).toHaveBeenCalledTimes(1);
+  });
+});

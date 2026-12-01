@@ -10,9 +10,12 @@ import {
   Eye,
   RefreshCw,
   Download,
+  Mic,
+  Square,
+  Trash2,
 } from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
-import { fetchDriveFileUrl, prepareAttachment } from '../services/api';
+import { fetchDriveFileUrl, prepareAttachment, blobToBase64 } from '../services/api';
 import { getChatDisplayName, formatDateDivider } from '../utils/chatHelpers';
 import AppointmentComposerModal from './AppointmentComposerModal';
 
@@ -66,6 +69,36 @@ function DriveImage({ fileId, fileUrl, fileName, session, onPreview }) {
       className="msg-img"
       onClick={() => onPreview(url)}
     />
+  );
+}
+
+function DriveAudioPlayer({ fileId, fileUrl, fileName, session }) {
+  const [url, setUrl] = useState(fileUrl || null);
+  const [err, setErr] = useState(false);
+
+  useEffect(() => {
+    if (fileUrl) {
+      setUrl(fileUrl);
+      return;
+    }
+    let mounted = true;
+    fetchDriveFileUrl(fileId, session, fileUrl)
+      .then((u) => {
+        if (mounted) setUrl(u);
+      })
+      .catch(() => {
+        if (mounted) setErr(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [fileId, fileUrl, session]);
+
+  if (err) return <span style={{ fontSize: 12, color: '#b00020' }}>⚠ Could not load voice note</span>;
+  if (!url) return <span style={{ fontSize: 12, color: 'var(--muted)' }}>Loading voice note…</span>;
+
+  return (
+    <audio controls className="msg-audio" src={url} aria-label={fileName || 'Voice note'} />
   );
 }
 
@@ -128,6 +161,12 @@ function DrivePdfLink({ fileId, fileUrl, fileName, session }) {
   );
 }
 
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export default function ChatWindow({
   chat,
   team,
@@ -147,16 +186,42 @@ export default function ChatWindow({
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [showApptModal, setShowApptModal] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
   const messagesAreaRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const recTimerRef = useRef(null);
+  const discardRecordingRef = useRef(false);
+
+  const cleanupRecording = () => {
+    clearInterval(recTimerRef.current);
+    recTimerRef.current = null;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      discardRecordingRef.current = true;
+      mediaRecorderRef.current.stop();
+    }
+    mediaRecorderRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setIsRecording(false);
+    setRecordSeconds(0);
+  };
 
   useEffect(() => {
+    cleanupRecording();
     setText('');
     setStagedFile(null);
     setLightboxUrl(null);
     setShowApptModal(false);
     setDragOver(false);
+    return () => cleanupRecording();
   }, [chat?.chat]);
 
   useEffect(() => {
@@ -182,7 +247,7 @@ export default function ChatWindow({
             Select a conversation from the left to start messaging.
             <br />
             {session.role === 'patient'
-              ? 'You can message the Doctor, Clinic Staff, or Clinic Pharmacy, share skin/hair photos or PDF lab reports, and book appointments by message.'
+              ? 'You can message the Doctor, Clinic Staff, or Clinic Pharmacy, share skin/hair photos, voice notes, or PDF lab reports, and book appointments by message.'
               : session.role === 'doctor'
               ? 'Doctor view: you can message directly and monitor all patient, staff, and pharmacy conversations.'
               : 'Select a patient or clinic team conversation to reply.'}
@@ -202,6 +267,81 @@ export default function ChatWindow({
     } catch (err) {
       alert(err.message || 'Could not attach file.');
     }
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      alert('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      chunksRef.current = [];
+      discardRecordingRef.current = false;
+
+      const mimeType = MediaRecorder.isTypeSupported?.('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported?.('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        clearInterval(recTimerRef.current);
+        recTimerRef.current = null;
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+
+        if (discardRecordingRef.current) {
+          chunksRef.current = [];
+          return;
+        }
+        const finalMime = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: finalMime });
+        chunksRef.current = [];
+        if (blob.size === 0) return;
+
+        try {
+          const b64 = await blobToBase64(blob);
+          const ext = finalMime.includes('mp4') ? 'm4a' : 'webm';
+          setStagedFile({
+            name: `voice-note-${new Date().toISOString().slice(11, 19).replace(/:/g, '-')}.${ext}`,
+            mime: finalMime,
+            b64,
+            previewUrl: URL.createObjectURL(blob),
+          });
+        } catch (err) {
+          alert(err.message || 'Could not save voice note.');
+        }
+      };
+
+      recorder.start();
+      setIsRecording(true);
+      setRecordSeconds(0);
+      recTimerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      alert('Microphone permission denied or unavailable.');
+    }
+  };
+
+  const stopRecording = () => {
+    discardRecordingRef.current = false;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    setIsRecording(false);
+  };
+
+  const cancelRecording = () => {
+    cleanupRecording();
   };
 
   const handleSend = async () => {
@@ -302,7 +442,7 @@ export default function ChatWindow({
                 {showDivider && <div className="date-divider">{dateLabel}</div>}
                 <div className={`msg-bubble ${isMe ? 'me' : ''}`}>
                   <span className="msg-sender">{senderLabel}</span>
-                  {m.fileId && /^image/.test(m.mime) && (
+                  {m.fileId && /^image/i.test(m.mime) && (
                     <DriveImage
                       fileId={m.fileId}
                       fileUrl={m.fileUrl}
@@ -311,7 +451,15 @@ export default function ChatWindow({
                       onPreview={setLightboxUrl}
                     />
                   )}
-                  {m.fileId && !/^image/.test(m.mime) && (
+                  {m.fileId && /^audio/i.test(m.mime) && (
+                    <DriveAudioPlayer
+                      fileId={m.fileId}
+                      fileUrl={m.fileUrl}
+                      fileName={m.fileName}
+                      session={session}
+                    />
+                  )}
+                  {m.fileId && !/^image|^audio/i.test(m.mime) && (
                     <DrivePdfLink
                       fileId={m.fileId}
                       fileUrl={m.fileUrl}
@@ -351,7 +499,7 @@ export default function ChatWindow({
             fontSize: 16,
           }}
         >
-          Drop skin/hair photo or PDF lab report here
+          Drop skin/hair photo, voice note, or PDF lab report here
         </div>
       )}
 
@@ -362,10 +510,40 @@ export default function ChatWindow({
         </div>
       ) : (
         <>
-          {stagedFile && (
+          {isRecording && (
+            <div className="recording-bar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="rec-dot" />
+                <span>Recording voice note… {formatDuration(recordSeconds)}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="small-btn"
+                  onClick={cancelRecording}
+                  title="Discard recording"
+                >
+                  <Trash2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="msg-pdf-dl"
+                  onClick={stopRecording}
+                  title="Stop & attach voice note"
+                >
+                  <Square size={12} />
+                  <span>Stop &amp; Attach</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {stagedFile && !isRecording && (
             <div className="attachment-staging">
               <div className="attachment-staging-info">
-                {stagedFile.previewUrl ? (
+                {stagedFile.mime.startsWith('audio/') ? (
+                  <audio controls src={stagedFile.previewUrl} style={{ height: 34, maxWidth: 230 }} />
+                ) : stagedFile.previewUrl ? (
                   <img src={stagedFile.previewUrl} alt="Preview" />
                 ) : (
                   <FileText size={28} color="var(--p)" />
@@ -373,7 +551,13 @@ export default function ChatWindow({
                 <div>
                   <b style={{ display: 'block', fontSize: 13 }}>{stagedFile.name}</b>
                   <small style={{ color: 'var(--muted)' }}>
-                    Ready to send ({stagedFile.mime === 'application/pdf' ? 'PDF Report' : 'Photo'})
+                    Ready to send (
+                    {stagedFile.mime === 'application/pdf'
+                      ? 'PDF Report'
+                      : stagedFile.mime.startsWith('audio/')
+                      ? 'Voice Note'
+                      : 'Photo'}
+                    )
                   </small>
                 </div>
               </div>
@@ -431,7 +615,7 @@ export default function ChatWindow({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*,application/pdf"
+              accept="image/*,application/pdf,audio/*"
               hidden
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -442,22 +626,31 @@ export default function ChatWindow({
             <button
               type="button"
               className="round-btn purple"
-              title="Attach skin/hair photo or PDF report"
+              title="Attach skin/hair photo, audio, or PDF report"
               onClick={() => {
                 if (fileInputRef.current) {
-                  fileInputRef.current.accept = 'image/*,application/pdf';
+                  fileInputRef.current.accept = 'image/*,application/pdf,audio/*';
                   fileInputRef.current.click();
                 }
               }}
             >
               <Paperclip size={18} />
             </button>
+            <button
+              type="button"
+              className={`round-btn ${isRecording ? '' : 'purple'}`}
+              style={isRecording ? { background: '#d92638' } : undefined}
+              title={isRecording ? 'Stop recording voice note' : 'Record voice note'}
+              onClick={isRecording ? stopRecording : startRecording}
+            >
+              {isRecording ? <Square size={16} /> : <Mic size={18} />}
+            </button>
             <textarea
               rows={1}
               placeholder={
                 stagedFile
-                  ? 'Add a note for this photo/report (optional)…'
-                  : 'Type a message or appointment request…'
+                  ? 'Add a note for this attachment (optional)…'
+                  : 'Type a message or record a voice note…'
               }
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -467,7 +660,7 @@ export default function ChatWindow({
               type="button"
               className="round-btn"
               onClick={handleSend}
-              disabled={sending || (!text.trim() && !stagedFile)}
+              disabled={sending || isRecording || (!text.trim() && !stagedFile)}
               title="Send message"
             >
               <Send size={18} />
