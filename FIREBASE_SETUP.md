@@ -27,4 +27,4 @@ Copy `.env.example` to `.env` and paste your 6 `VITE_FIREBASE_*` values.
 - **Firestore Storage:** 1 GiB free
 - **Document Reads:** 50,000 / day free
 - **Document Writes:** 20,000 / day free
-- Skin/hair photos, voice notes, and PDF lab reports are automatically chunked into Firestore documents so **Firebase Cloud Storage billing is not required**.
+- Skin/hair photos, voice notes, and PDF lab reports are automatically chunked into Firestore documents so **Firebase Cloud Storage billing is not required**.  
