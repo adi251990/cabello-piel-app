@@ -1,0 +1,9 @@
+services:
+  cabello-piel-chat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cabello-piel-chat
+    ports:
+      - "3000:80"
+    restart: unless-stopped
