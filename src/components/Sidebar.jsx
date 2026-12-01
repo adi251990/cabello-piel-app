@@ -62,6 +62,15 @@ export default function Sidebar({
 
   const filteredChats = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const archivedPatientMobiles = new Set();
+    if (isDoctor) {
+      chats.forEach((c) => {
+        const [left, right] = c.chat.split('|');
+        if (right === 'doctor' && left.length === 10 && c.archived) {
+          archivedPatientMobiles.add(left);
+        }
+      });
+    }
     return [...chats]
       .sort(
         (a, b) =>
@@ -71,7 +80,11 @@ export default function Sidebar({
           )
       )
       .filter((c) => {
-        if (isDoctor && (filter === 'archived' ? !c.archived : c.archived)) {
+        const [left] = c.chat.split('|');
+        const effectiveArchived = Boolean(
+          c.archived || (isDoctor && left.length === 10 && archivedPatientMobiles.has(left))
+        );
+        if (isDoctor && (filter === 'archived' ? !effectiveArchived : effectiveArchived)) {
           return false;
         }
         if (

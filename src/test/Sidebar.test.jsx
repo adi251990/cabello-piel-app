@@ -123,7 +123,7 @@ describe('Sidebar', () => {
     expect(onToggleAvailability).toHaveBeenCalledTimes(1);
   });
 
-  it('archives and restores patient chats from the Doctor sidebar', async () => {
+  it('archives and restores patient chats from the Doctor sidebar and hides all threads of archived patients', async () => {
     const user = userEvent.setup();
     const onArchiveChat = vi.fn();
     renderSidebar({
@@ -149,16 +149,31 @@ describe('Sidebar', () => {
           peerAvailable: true,
           archived: true,
         },
+        {
+          chat: '9123456789|staff:8888888888',
+          name: 'Meera Shah',
+          canPost: false,
+          text: 'Reception note',
+          time: new Date().toISOString(),
+          unreadCount: 0,
+          peerAvailable: true,
+          archived: false,
+        },
       ],
     });
 
     expect(screen.getByText(/Aarav Sharma/)).toBeInTheDocument();
     expect(screen.queryByText(/Meera Shah/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Patients' }));
+    expect(screen.queryByText(/Meera Shah/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All Chats' }));
     await user.click(screen.getByRole('button', { name: /Archive chat for Aarav Sharma/i }));
     expect(onArchiveChat).toHaveBeenCalledWith('9876543210|doctor', true);
 
     await user.click(screen.getByRole('button', { name: 'Archived' }));
-    expect(screen.getByText(/Meera Shah/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Meera Shah/).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/Aarav Sharma/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Restore chat for Meera Shah/i }));
     expect(onArchiveChat).toHaveBeenCalledWith('9123456789|doctor', false);
