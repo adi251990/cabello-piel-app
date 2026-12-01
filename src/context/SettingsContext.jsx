@@ -37,9 +37,15 @@ export function SettingsProvider({ children }) {
       applySettings(res.settings);
       if (
         res.me &&
-        (res.me.role !== session.role || res.me.name !== session.name)
+        (res.me.role !== session.role ||
+          res.me.name !== session.name ||
+          res.me.available !== session.available)
       ) {
-        updateSessionProfile({ role: res.me.role, name: res.me.name });
+        updateSessionProfile({
+          role: res.me.role,
+          name: res.me.name,
+          available: res.me.available !== false,
+        });
       }
     } catch {
       // Ignore transient background refresh errors

@@ -394,10 +394,15 @@ export default function ChatWindow({
         </button>
         <div className="chat-header-info">
           <b>{title}</b>
-          <small>
-            {!chat.canPost
-              ? 'View-only supervisory access'
-              : 'Offline-cached & Clinic Drive ready'}
+          <small style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span
+              className={`status-dot ${chat.peerAvailable === false ? 'dot-offline' : 'dot-online'}`}
+              title={chat.peerAvailable === false ? 'Unavailable' : 'Available'}
+            />
+            <span>
+              {chat.peerAvailable === false ? 'Unavailable' : 'Available'}
+              {!chat.canPost ? ' · View-only supervisory access' : ''}
+            </span>
           </small>
         </div>
         <button

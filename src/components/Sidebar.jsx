@@ -27,6 +27,7 @@ export default function Sidebar({
   onOpenAdmin,
   soundEnabled,
   onToggleSound,
+  onToggleAvailability,
 }) {
   const { session, logout } = useAuth();
   const { settings } = useSettings();
@@ -73,6 +74,7 @@ export default function Sidebar({
   const roleText = isPatient
     ? 'Patient'
     : `${ROLE_LABELS[session.role] || session.role}${isDoctor ? ' · all chats' : ''}`;
+  const isSelfAvailable = session.available !== false;
 
   return (
     <aside className="sidebar">
@@ -82,6 +84,21 @@ export default function Sidebar({
           <b>{session.name}</b>
           <small>{roleText}</small>
         </div>
+        {onToggleAvailability && (
+          <button
+            type="button"
+            className="avail-toggle"
+            onClick={onToggleAvailability}
+            title={
+              isSelfAvailable
+                ? 'Status: Available (click to mark Unavailable)'
+                : 'Status: Unavailable (click to mark Available)'
+            }
+          >
+            <span className={`status-dot ${isSelfAvailable ? 'dot-online' : 'dot-offline'}`} />
+            <span>{isSelfAvailable ? 'Available' : 'Unavailable'}</span>
+          </button>
+        )}
         <button
           type="button"
           className="icon-btn"
@@ -168,8 +185,14 @@ export default function Sidebar({
                 onClick={() => onSelectChat(c)}
                 title={`${title}${!c.canPost ? ' (View-only supervisory access)' : ''}`}
               >
-                <div className={`chat-avatar ${isGreen ? 'green' : ''}`}>
-                  {getAvatarInitials(title)}
+                <div className="avatar-wrap">
+                  <div className={`chat-avatar ${isGreen ? 'green' : ''}`}>
+                    {getAvatarInitials(title)}
+                  </div>
+                  <span
+                    className={`avatar-status-dot status-dot ${c.peerAvailable === false ? 'dot-offline' : 'dot-online'}`}
+                    title={c.peerAvailable === false ? 'Unavailable' : 'Available'}
+                  />
                 </div>
                 <div className="chat-row-body">
                   <div className="chat-row-top">

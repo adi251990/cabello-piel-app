@@ -31,7 +31,7 @@ function playNotificationChime() {
 }
 
 function ChatAppShell() {
-  const { session } = useAuth();
+  const { session, updateSessionProfile } = useAuth();
   const { refreshSettings } = useSettings();
   const [chats, setChats] = useState([]);
   const [team, setTeam] = useState({});
@@ -193,6 +193,18 @@ function ChatAppShell() {
     await Promise.all([loadMessages(chatId), loadList()]);
   };
 
+  const handleToggleAvailability = async () => {
+    if (!session) return;
+    const nextAvailable = session.available === false;
+    try {
+      const res = await apiCall({ a: 'availability', available: nextAvailable }, session);
+      updateSessionProfile({ available: res.available });
+      loadList();
+    } catch {
+      updateSessionProfile({ available: nextAvailable });
+    }
+  };
+
   if (!session) {
     return <LoginScreen />;
   }
@@ -207,6 +219,7 @@ function ChatAppShell() {
         onOpenAdmin={() => setShowAdmin(true)}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
+        onToggleAvailability={handleToggleAvailability}
       />
       <ChatWindow
         chat={activeChat}

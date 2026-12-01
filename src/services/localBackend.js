@@ -73,10 +73,53 @@ function getTeamMap(db) {
   const team = {};
   Object.values(db.users).forEach((u) => {
     if (u.role === 'staff' || u.role === 'pharmacy') {
-      team[u.mobile] = { mobile: u.mobile, name: u.name, role: u.role, registered: u.registered };
+      team[u.mobile] = {
+        mobile: u.mobile,
+        name: u.name,
+        role: u.role,
+        registered: u.registered,
+        available: u.available !== false && u.registered !== false,
+      };
     }
   });
   return team;
+}
+
+function isPeerAvailable(db, chatId, viewer) {
+  const [left, right] = chatId.split('|');
+  const doctorUser = Object.values(db.users).find((u) => u.role === 'doctor');
+  const isUserAvail = (u) => Boolean(u && u.available !== false && u.registered !== false);
+
+  const resolveChannelAvail = (ch) => {
+    if (!ch) return false;
+    if (ch === 'doctor') return isUserAvail(doctorUser);
+    if (ch.includes(':')) {
+      const m = ch.split(':')[1];
+      return isUserAvail(db.users[m]);
+    }
+    if (ch.length === 10) return isUserAvail(db.users[ch]);
+    return false;
+  };
+
+  if (viewer.role === 'patient') {
+    return resolveChannelAvail(right);
+  }
+  if (left.length === 10) {
+    // Doctor, Staff, or Pharmacy viewing a patient thread
+    return resolveChannelAvail(left);
+  }
+  if (viewer.role === 'doctor') {
+    // Doctor viewing staff <-> pharmacy or doctor <-> staff/pharmacy
+    if (left === 'doctor') return resolveChannelAvail(right);
+    return resolveChannelAvail(left) || resolveChannelAvail(right);
+  }
+  if (viewer.role === 'staff') {
+    return left === 'doctor' ? resolveChannelAvail('doctor') : resolveChannelAvail(right);
+  }
+  if (viewer.role === 'pharmacy') {
+    return left === 'doctor' ? resolveChannelAvail('doctor') : resolveChannelAvail(left);
+  }
+  return true;
 }
 
 function buildUserChats(db, user) {
@@ -97,6 +140,7 @@ function buildUserChats(db, user) {
         text: '',
         time: '',
         unreadCount: 0,
+        peerAvailable: isPeerAvailable(db, chatId, user),
       });
     }
   };
@@ -175,15 +219,17 @@ export async function localApiCall(payload) {
         name,
         role: 'patient',
         registered: true,
+        available: true,
       };
       saveDb(db);
-      return { mobile, name, role: 'patient', token: `local-${mobile}` };
+      return { mobile, name, role: 'patient', available: true, token: `local-${mobile}` };
     }
 
     if (!existing.registered) {
       existing.pin = pin;
       if (name) existing.name = name;
       existing.registered = true;
+      if (existing.available === undefined) existing.available = true;
       saveDb(db);
     } else if (existing.pin !== pin) {
       throw new Error('Incorrect PIN.');
@@ -193,6 +239,7 @@ export async function localApiCall(payload) {
       mobile: existing.mobile,
       name: existing.name,
       role: existing.role,
+      available: existing.available !== false,
       token: `local-${existing.mobile}`,
     };
   }
@@ -204,6 +251,12 @@ export async function localApiCall(payload) {
 
   if (action === 'list') {
     return buildUserChats(db, user);
+  }
+
+  if (action === 'availability') {
+    user.available = Boolean(payload.available);
+    saveDb(db);
+    return { available: user.available };
   }
 
   if (action === 'markRead') {
@@ -293,7 +346,7 @@ export async function localApiCall(payload) {
     if (s.statusTo && s.statusTo !== 'all' && s.statusTo !== user.role && user.role !== 'doctor') {
       s.status = '';
     }
-    return { settings: s, me: { role: user.role, name: user.name } };
+    return { settings: s, me: { role: user.role, name: user.name, available: user.available !== false } };
   }
 
   if (action === 'saveSettings') {

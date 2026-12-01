@@ -20,6 +20,7 @@ function renderSidebar(props = {}) {
       text: 'Scalp photo attached',
       time: new Date().toISOString(),
       unreadCount: 3,
+      peerAvailable: true,
     },
     {
       chat: 'doctor|staff:8888888888',
@@ -27,6 +28,7 @@ function renderSidebar(props = {}) {
       text: 'Schedule updated',
       time: new Date().toISOString(),
       unreadCount: 0,
+      peerAvailable: false,
     },
   ];
 
@@ -83,5 +85,17 @@ describe('Sidebar', () => {
 
     await user.click(screen.getByTitle(/Admin panel/i));
     expect(onOpenAdmin).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders green and red availability dots for entities and toggles self availability', async () => {
+    const user = userEvent.setup();
+    const onToggleAvailability = vi.fn();
+    renderSidebar({ onToggleAvailability });
+
+    expect(screen.getAllByTitle('Available').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByTitle('Unavailable').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: /Available/i }));
+    expect(onToggleAvailability).toHaveBeenCalledTimes(1);
   });
 });
