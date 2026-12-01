@@ -167,7 +167,7 @@ function getPeerReceiptTimes(chatId, selfMobile, allReceipts, usersMap) {
   return { peerDeliveredAt, peerReadAt };
 }
 
-function buildUserChats(usersMap, messagesList, allReceipts, user) {
+function buildUserChats(usersMap, messagesList, allReceipts, user, { includeHidden = false } = {}) {
   const team = getTeamMap(usersMap);
   const staffList = Object.values(team).filter((t) => t.role === 'staff');
   const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
@@ -175,6 +175,7 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
   const userReads = allReceipts?.[user.mobile] || {};
   const userDelivered = userReads.delivered || {};
   const archivedChats = user.archivedChats || {};
+  const deletedChats = user.deletedChats || {};
 
   const chatMap = new Map();
   const ensureChat = (chatId, canPost, name = '') => {
@@ -185,6 +186,7 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
         allReceipts,
         usersMap
       );
+      const deletedAt = deletedChats[chatId] || '';
       chatMap.set(chatId, {
         chat: chatId,
         canPost,
@@ -197,6 +199,8 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
         peerReadAt,
         peerAvailable: isPeerAvailable(usersMap, chatId, user),
         archived: Boolean(archivedChats[chatId]),
+        deletedAt,
+        hidden: Boolean(deletedAt),
       });
     }
   };
@@ -237,6 +241,9 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
   messagesList.forEach((m) => {
     if (chatMap.has(m.chat)) {
       const entry = chatMap.get(m.chat);
+      if (entry.deletedAt && m.time && m.time > entry.deletedAt) {
+        entry.hidden = false;
+      }
       if (!entry.time || m.time >= entry.time) {
         entry.text = m.deletedAt
           ? 'This message was deleted'
@@ -250,7 +257,10 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
     }
   });
 
-  return { chats: Array.from(chatMap.values()), team };
+  const chats = Array.from(chatMap.values())
+    .filter((c) => includeHidden || !c.hidden)
+    .map(({ deletedAt: _d, hidden: _h, ...rest }) => rest);
+  return { chats, team };
 }
 
 async function fetchUsersMap(db) {
@@ -374,7 +384,7 @@ export async function firebaseApiCall(payload) {
 
   if (action === 'fetch') {
     const usersMap = await fetchUsersMap(db);
-    const { chats } = buildUserChats(usersMap, [], {}, user);
+    const { chats } = buildUserChats(usersMap, [], {}, user, { includeHidden: true });
     const target = chats.find((c) => c.chat === payload.chat);
     if (!target) {
       throw new Error('Access denied: you are not a participant in this conversation.');
@@ -636,7 +646,10 @@ function canUserPostInChat(chatId, user) {
       deleteDoc(doc(db, 'typing', typingDocId(payload.chat))).catch(() => {}),
       setDoc(
         doc(db, 'users', user.mobile),
-        { archivedChats: { [payload.chat]: null } },
+        {
+          archivedChats: { [payload.chat]: null },
+          deletedChats: { [payload.chat]: new Date().toISOString() },
+        },
         { merge: true }
       ),
     ]);

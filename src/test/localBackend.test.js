@@ -250,5 +250,13 @@ describe('Local chat message actions', () => {
 
     expect((await localApiCall({ a: 'fetch', ...doctor, chat })).msgs).toEqual([]);
     expect((await localApiCall({ a: 'fetch', ...doctor, chat: staffChat })).msgs).toEqual([]);
+    const doctorList = await localApiCall({ a: 'list', ...doctor });
+    expect(doctorList.chats.find((c) => c.chat === chat)).toBeUndefined();
+    expect(doctorList.chats.find((c) => c.chat === staffChat)).toBeUndefined();
+
+    await new Promise((r) => setTimeout(r, 5));
+    await localApiCall({ a: 'send', ...patient, chat, text: 'New message after delete' });
+    const listAfterNewMsg = await localApiCall({ a: 'list', ...doctor });
+    expect(listAfterNewMsg.chats.find((c) => c.chat === chat)?.text).toBe('New message after delete');
   });
 });

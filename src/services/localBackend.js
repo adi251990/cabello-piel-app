@@ -31,6 +31,7 @@ function defaultDb() {
     messages: [],
     readReceipts: {}, // { [mobile]: { [chatId]: isoTimestamp } }
     archivedChats: {},
+    deletedChats: {},
     typing: {}, // { [chatId]: { [mobile]: { name, role, updatedAt } } }
     settings: {
       g: '#0e6232',
@@ -54,6 +55,7 @@ function loadDb() {
     const parsed = JSON.parse(raw);
     if (!parsed.readReceipts) parsed.readReceipts = {};
     if (!parsed.archivedChats) parsed.archivedChats = {};
+    if (!parsed.deletedChats) parsed.deletedChats = {};
     if (!parsed.typing) parsed.typing = {};
     parsed.messages = (parsed.messages || []).map((message, index) => ({
       ...message,
@@ -163,7 +165,7 @@ function getPeerReceiptTimes(db, chatId, selfMobile) {
   return { peerDeliveredAt, peerReadAt };
 }
 
-function buildUserChats(db, user) {
+function buildUserChats(db, user, { includeHidden = false } = {}) {
   const team = getTeamMap(db);
   const staffList = Object.values(team).filter((t) => t.role === 'staff');
   const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
@@ -171,6 +173,7 @@ function buildUserChats(db, user) {
   const userReads = db.readReceipts[user.mobile] || {};
   const userDelivered = userReads.delivered || {};
   const archivedChats = db.archivedChats[user.mobile] || {};
+  const deletedChats = db.deletedChats?.[user.mobile] || {};
 
   const chatMap = new Map();
 
@@ -191,6 +194,8 @@ function buildUserChats(db, user) {
         peerReadAt,
         peerAvailable: isPeerAvailable(db, chatId, user),
         archived: Boolean(archivedChats[chatId]),
+        deletedAt: deletedChats[chatId] || '',
+        hidden: Boolean(deletedChats[chatId]),
       });
     }
   };
@@ -235,6 +240,9 @@ function buildUserChats(db, user) {
   db.messages.forEach((m) => {
     if (chatMap.has(m.chat)) {
       const entry = chatMap.get(m.chat);
+      if (entry.deletedAt && m.time && m.time > entry.deletedAt) {
+        entry.hidden = false;
+      }
       entry.text = m.deletedAt
         ? 'This message was deleted'
         : m.text || (m.fileName ? `📎 ${m.fileName}` : '');
@@ -246,7 +254,10 @@ function buildUserChats(db, user) {
     }
   });
 
-  return { chats: Array.from(chatMap.values()), team };
+  const chats = Array.from(chatMap.values())
+    .filter((c) => includeHidden || !c.hidden)
+    .map(({ deletedAt: _d, hidden: _h, ...rest }) => rest);
+  return { chats, team };
 }
 
 export async function localApiCall(payload) {
@@ -330,7 +341,7 @@ export async function localApiCall(payload) {
 
   if (action === 'deleteChat' || action === 'deleteArchivedChat') {
     if (user.role !== 'doctor') throw new Error('Doctor access only.');
-    if (!buildUserChats(db, user).chats.some((chat) => chat.chat === payload.chat)) {
+    if (!buildUserChats(db, user, { includeHidden: true }).chats.some((chat) => chat.chat === payload.chat)) {
       throw new Error('Conversation not found.');
     }
     const beforeCount = db.messages.length;
@@ -338,6 +349,9 @@ export async function localApiCall(payload) {
     if (db.archivedChats?.[user.mobile]) {
       delete db.archivedChats[user.mobile][payload.chat];
     }
+    if (!db.deletedChats) db.deletedChats = {};
+    if (!db.deletedChats[user.mobile]) db.deletedChats[user.mobile] = {};
+    db.deletedChats[user.mobile][payload.chat] = new Date().toISOString();
     if (db.typing?.[payload.chat]) {
       delete db.typing[payload.chat];
     }
@@ -368,7 +382,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'markRead') {
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     if (!chats.some((c) => c.chat === payload.chat)) {
       throw new Error('Access denied: you are not a participant in this conversation.');
     }
@@ -382,7 +396,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'fetch') {
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     const target = chats.find((c) => c.chat === payload.chat);
     if (!target) {
       throw new Error('Access denied: you are not a participant in this conversation.');
@@ -404,7 +418,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'send') {
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     const target = chats.find((c) => c.chat === payload.chat);
     if (!target) {
       throw new Error('Access denied: conversation not found.');
@@ -478,7 +492,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'typing') {
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     const target = chats.find((c) => c.chat === payload.chat);
     if (!target || !target.canPost) return { ok: false };
     if (!db.typing) db.typing = {};
@@ -509,7 +523,7 @@ export async function localApiCall(payload) {
     if (!MESSAGE_REACTIONS.includes(payload.emoji)) {
       throw new Error('Unsupported reaction.');
     }
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     if (!chats.some((c) => c.chat === payload.chat)) {
       throw new Error('Access denied: you are not a participant in this conversation.');
     }
@@ -539,7 +553,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'deleteMessage') {
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     if (!chats.some((c) => c.chat === payload.chat)) {
       throw new Error('Access denied: you are not a participant in this conversation.');
     }
@@ -568,7 +582,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'file') {
-    const { chats } = buildUserChats(db, user);
+    const { chats } = buildUserChats(db, user, { includeHidden: true });
     const authorizedChatIds = new Set(chats.map((c) => c.chat));
     const message = db.messages.find(
       (m) => m.fileId === payload.id && !m.deletedAt && authorizedChatIds.has(m.chat)
