@@ -66,7 +66,23 @@ function ChatAppShell() {
         loadMessages(activeChatId);
       }
     }, 6000);
-    return () => clearInterval(timer);
+
+    // Instant cross-tab sync when testing Doctor + Patient in two tabs
+    const onStorage = (e) => {
+      if (e.key === 'cpchat_local_db_v1') {
+        loadList();
+        refreshSettings();
+        if (activeChatId) {
+          loadMessages(activeChatId);
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [session, activeChatId, loadList, loadMessages, refreshSettings]);
 
   const handleSelectChat = (chatObj) => {

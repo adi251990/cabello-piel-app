@@ -12,16 +12,17 @@ export const ROLE_LABELS = {
 };
 
 export function AuthProvider({ children }) {
+  // Use sessionStorage so separate browser tabs/windows can stay logged in as different roles (e.g., Doctor + Patient)
   const [session, setSession] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      return JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
     } catch {
       return null;
     }
   });
 
   const logout = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(STORAGE_KEY);
     setSession(null);
   }, []);
 
@@ -41,7 +42,7 @@ export function AuthProvider({ children }) {
     if (res.needName) {
       return { needName: true };
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(res));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res));
     setSession(res);
     return { success: true, session: res };
   }, []);
@@ -50,7 +51,7 @@ export function AuthProvider({ children }) {
     setSession((prev) => {
       if (!prev) return prev;
       const next = { ...prev, ...updates };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
