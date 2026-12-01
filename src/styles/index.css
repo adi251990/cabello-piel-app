@@ -840,15 +840,16 @@ select {
 .message-emoji-picker,
 .composer-emoji-picker {
   position: absolute;
-  z-index: 5;
+  z-index: 20;
   display: grid;
-  grid-template-columns: repeat(6, minmax(32px, 1fr));
+  grid-template-columns: repeat(6, 34px);
   gap: 3px;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #fff;
   box-shadow: var(--shadow-md);
+  max-width: calc(100vw - 32px);
 }
 
 .message-emoji-picker {
@@ -856,9 +857,17 @@ select {
   top: calc(100% + 4px);
 }
 
+.msg-bubble:not(.me) .message-emoji-picker {
+  left: 0;
+  right: auto;
+}
+
 .composer-emoji-picker {
-  right: 0;
+  left: 0;
+  right: auto;
   bottom: calc(100% + 8px);
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .message-emoji-picker button,

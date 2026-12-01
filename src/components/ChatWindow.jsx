@@ -24,6 +24,14 @@ import { getChatDisplayName, formatDateDivider } from '../utils/chatHelpers';
 import AppointmentComposerModal from './AppointmentComposerModal';
 
 const MESSAGE_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const COMPOSER_EMOJIS = [
+  '😀', '😊', '😂', '😍', '🥰', '😎',
+  '🤔', '😮', '😢', '😭', '🙏', '👋',
+  '👍', '👎', '👏', '🤝', '💪', '🎉',
+  '❤️', '💚', '💜', '✨', '🔥', '✅',
+  '💊', '🩺', '🩹', '🧴', '🏥', '📅',
+  '⏰', '📞', '📸', '📄', '💬', '🌟',
+];
 
 function DriveImage({ fileId, fileUrl, fileName, session, onPreview }) {
   const [url, setUrl] = useState(fileUrl || null);
@@ -954,7 +962,7 @@ export default function ChatWindow({
               </button>
               {showComposerEmojis && (
                 <div className="composer-emoji-picker" aria-label="Choose an emoji">
-                  {MESSAGE_EMOJIS.map((emoji) => (
+                  {COMPOSER_EMOJIS.map((emoji) => (
                     <button
                       key={emoji}
                       type="button"
