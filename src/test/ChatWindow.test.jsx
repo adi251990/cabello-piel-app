@@ -224,4 +224,50 @@ describe('ChatWindow', () => {
       expect(screen.getByText(/Voice Note/i)).toBeInTheDocument();
     });
   });
+
+  it('shows typing indicator when typingUsers is non-empty and emits onTyping on input/send', async () => {
+    const user = userEvent.setup();
+    const onTyping = vi.fn();
+    let resolveSend;
+    const onSendMessage = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve;
+        })
+    );
+
+    renderChatWindow({
+      role: 'patient',
+      canPost: true,
+      messages: [
+        {
+          id: 'm1',
+          from: '9876543210',
+          name: 'Aarav Sharma',
+          role: 'patient',
+          text: 'Sending now',
+          time: new Date().toISOString(),
+          pending: true,
+        },
+      ],
+      extraProps: {
+        typingUsers: [{ mobile: '9999999999', name: 'Dr. Prashant Innarkar', role: 'doctor' }],
+        onTyping,
+        onSendMessage,
+      },
+    });
+
+    expect(screen.getByText('Dr. Prashant Innarkar is typing…')).toBeInTheDocument();
+    expect(screen.getByText('typing…')).toBeInTheDocument();
+    expect(screen.getByText(/· Sending…/)).toBeInTheDocument();
+
+    const composer = screen.getByPlaceholderText(/Type a message/i);
+    await user.type(composer, 'Hello');
+    expect(onTyping).toHaveBeenCalledWith('9876543210|doctor', true);
+
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(composer).toHaveValue('');
+    expect(onTyping).toHaveBeenCalledWith('9876543210|doctor', false);
+    resolveSend();
+  });
 });

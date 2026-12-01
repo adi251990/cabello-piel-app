@@ -18,6 +18,9 @@ service cloud.firestore {
     match /readReceipts/{mobile} {
       allow read, write: if true;
     }
+    match /typing/{chatKey} {
+      allow read, write: if true;
+    }
     match /settings/{docId} {
       allow read, write: if true;
     }

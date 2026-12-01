@@ -4,6 +4,7 @@ import {
   firebaseApiCall,
   subscribeFirebaseChats,
   subscribeFirebaseMessages,
+  subscribeFirebaseTyping,
 } from './firebaseBackend';
 import { getCachedFile, putCachedFile, base64ToBlob } from './fileCacheDb';
 
@@ -30,6 +31,11 @@ export function subscribeLiveChats(session, onUpdate) {
 export function subscribeLiveMessages(chatId, limitCount, onUpdate) {
   if (!isFirebaseConfigured()) return () => {};
   return subscribeFirebaseMessages(chatId, limitCount, onUpdate);
+}
+
+export function subscribeLiveTyping(chatId, selfMobile, onUpdate) {
+  if (!isFirebaseConfigured()) return () => {};
+  return subscribeFirebaseTyping(chatId, selfMobile, onUpdate);
 }
 
 function postRaw(url, body) {

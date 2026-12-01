@@ -161,4 +161,28 @@ describe('Local chat message actions', () => {
     expect(doctorList.chats.find((item) => item.chat === chat).archived).toBe(false);
     expect(secondDoctorList.chats.find((item) => item.chat === chat).archived).toBe(false);
   });
+
+  it('tracks typing status per chat and clears it when the sender sends a message', async () => {
+    const doctor = await localApiCall({ a: 'login', mobile: '9999999999', pin: '1234' });
+    const patient = await localApiCall({
+      a: 'login',
+      mobile: '9876543210',
+      pin: '4321',
+      name: 'Aarav Sharma',
+    });
+    const chat = `${patient.mobile}|doctor`;
+
+    await localApiCall({ a: 'typing', ...patient, chat, isTyping: true });
+    const doctorView = await localApiCall({ a: 'getTyping', ...doctor, chat });
+    expect(doctorView.typingUsers).toEqual([
+      { mobile: patient.mobile, name: 'Aarav Sharma', role: 'patient' },
+    ]);
+
+    const patientSelfView = await localApiCall({ a: 'getTyping', ...patient, chat });
+    expect(patientSelfView.typingUsers).toEqual([]);
+
+    await localApiCall({ a: 'send', ...patient, chat, text: 'Done typing' });
+    const afterSend = await localApiCall({ a: 'getTyping', ...doctor, chat });
+    expect(afterSend.typingUsers).toEqual([]);
+  });
 });

@@ -31,6 +31,7 @@ function defaultDb() {
     messages: [],
     readReceipts: {}, // { [mobile]: { [chatId]: isoTimestamp } }
     archivedChats: {},
+    typing: {}, // { [chatId]: { [mobile]: { name, role, updatedAt } } }
     settings: {
       g: '#0e6232',
       p: '#6b214f',
@@ -53,6 +54,7 @@ function loadDb() {
     const parsed = JSON.parse(raw);
     if (!parsed.readReceipts) parsed.readReceipts = {};
     if (!parsed.archivedChats) parsed.archivedChats = {};
+    if (!parsed.typing) parsed.typing = {};
     parsed.messages = (parsed.messages || []).map((message, index) => ({
       ...message,
       id: message.id || `legacy-${index}-${message.time || ''}-${message.from || ''}`,
@@ -393,8 +395,39 @@ export async function localApiCall(payload) {
     }
     if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
     db.readReceipts[user.mobile][payload.chat] = nowIso;
+    if (db.typing?.[payload.chat]) {
+      delete db.typing[payload.chat][user.mobile];
+    }
     saveDb(db);
     return { ok: true };
+  }
+
+  if (action === 'typing') {
+    const { chats } = buildUserChats(db, user);
+    const target = chats.find((c) => c.chat === payload.chat);
+    if (!target || !target.canPost) return { ok: false };
+    if (!db.typing) db.typing = {};
+    if (!db.typing[payload.chat]) db.typing[payload.chat] = {};
+    if (payload.isTyping) {
+      db.typing[payload.chat][user.mobile] = {
+        name: user.name,
+        role: user.role,
+        updatedAt: Date.now(),
+      };
+    } else {
+      delete db.typing[payload.chat][user.mobile];
+    }
+    saveDb(db);
+    return { ok: true };
+  }
+
+  if (action === 'getTyping') {
+    const now = Date.now();
+    const chatTyping = db.typing?.[payload.chat] || {};
+    const typingUsers = Object.entries(chatTyping)
+      .filter(([mobile, entry]) => mobile !== user.mobile && entry && now - entry.updatedAt < 6000)
+      .map(([mobile, entry]) => ({ mobile, name: entry.name, role: entry.role }));
+    return { typingUsers };
   }
 
   if (action === 'reactMessage') {

@@ -328,12 +328,70 @@ export async function firebaseApiCall(payload) {
     return { msgs, canPost: target.canPost, hasMore, totalCount: allMsgs.length };
   }
 
+function typingDocId(chatId) {
+  return String(chatId || '').replace(/\|/g, '__');
+}
+
+function canUserPostInChat(chatId, user) {
+  const [left, right] = String(chatId || '').split('|');
+  if (!left || !right || !user) return { allowed: false, canPost: false };
+
+  if (user.role === 'patient') {
+    const ok =
+      left === user.mobile &&
+      (right === 'doctor' || right.startsWith('staff') || right.startsWith('pharmacy'));
+    return { allowed: ok, canPost: ok };
+  }
+  if (user.role === 'doctor') {
+    const canPost =
+      (left.length === 10 && right === 'doctor') ||
+      (left === 'doctor' && (right.startsWith('staff:') || right.startsWith('pharmacy:')));
+    const viewOnly =
+      (left.length === 10 && (right.startsWith('staff:') || right.startsWith('pharmacy:'))) ||
+      (left.startsWith('staff:') && right.startsWith('pharmacy:'));
+    return { allowed: canPost || viewOnly, canPost };
+  }
+  if (user.role === 'staff') {
+    const tag = `staff:${user.mobile}`;
+    const ok =
+      (left.length === 10 && right === tag) ||
+      (left === 'doctor' && right === tag) ||
+      (left === tag && right.startsWith('pharmacy:'));
+    return { allowed: ok, canPost: ok };
+  }
+  if (user.role === 'pharmacy') {
+    const tag = `pharmacy:${user.mobile}`;
+    const ok =
+      (left.length === 10 && right === tag) ||
+      (left === 'doctor' && right === tag) ||
+      (left.startsWith('staff:') && right === tag);
+    return { allowed: ok, canPost: ok };
+  }
+  return { allowed: false, canPost: false };
+}
+
+  if (action === 'typing') {
+    const { allowed, canPost } = canUserPostInChat(payload.chat, user);
+    if (!allowed || !canPost) return { ok: false };
+    const isTyping = Boolean(payload.isTyping);
+    await setDoc(
+      doc(db, 'typing', typingDocId(payload.chat)),
+      {
+        users: {
+          [user.mobile]: isTyping
+            ? { name: user.name, role: user.role, updatedAt: Date.now() }
+            : null,
+        },
+      },
+      { merge: true }
+    );
+    return { ok: true };
+  }
+
   if (action === 'send') {
-    const usersMap = await fetchUsersMap(db);
-    const { chats } = buildUserChats(usersMap, [], {}, user);
-    const target = chats.find((c) => c.chat === payload.chat);
-    if (!target) throw new Error('Access denied: conversation not found.');
-    if (!target.canPost) throw new Error('View-only conversation: you cannot post messages here.');
+    const { allowed, canPost } = canUserPostInChat(payload.chat, user);
+    if (!allowed) throw new Error('Access denied: conversation not found.');
+    if (!canPost) throw new Error('View-only conversation: you cannot post messages here.');
 
     const cleanText = String(payload.text || '').trim();
     if (!cleanText && !payload.file) {
@@ -361,11 +419,11 @@ export async function firebaseApiCall(payload) {
           setDoc(doc(db, 'files', fileId, 'chunks', String(idx)), { data: chunk })
         )
       );
-      await putCachedFile(fileId, { b64: payload.file.b64, mime, name: fileName }).catch(() => {});
+      putCachedFile(fileId, { b64: payload.file.b64, mime, name: fileName }).catch(() => {});
     }
 
     const nowIso = new Date().toISOString();
-    await addDoc(collection(db, 'messages'), {
+    const msgPayload = {
       chat: payload.chat,
       from: user.mobile,
       name: user.name,
@@ -375,8 +433,20 @@ export async function firebaseApiCall(payload) {
       fileName,
       mime,
       time: nowIso,
-    });
-    await setDoc(doc(db, 'readReceipts', user.mobile), { [payload.chat]: nowIso }, { merge: true });
+    };
+    if (payload.replyTo?.id) {
+      msgPayload.replyTo = payload.replyTo;
+    }
+
+    await Promise.all([
+      addDoc(collection(db, 'messages'), msgPayload),
+      setDoc(doc(db, 'readReceipts', user.mobile), { [payload.chat]: nowIso }, { merge: true }),
+      setDoc(
+        doc(db, 'typing', typingDocId(payload.chat)),
+        { users: { [user.mobile]: null } },
+        { merge: true }
+      ),
+    ]);
     return { ok: true };
   }
 
@@ -576,4 +646,49 @@ export function subscribeFirebaseMessages(chatId, limitCount, onUpdate) {
       console.error('Firestore message listener error:', err);
     }
   );
+}
+
+const TYPING_TTL_MS = 6000;
+
+export function subscribeFirebaseTyping(chatId, selfMobile, onUpdate) {
+  const db = getFirebaseDb();
+  let expiryTimer = null;
+  let latestUsers = {};
+
+  const emitActive = () => {
+    clearTimeout(expiryTimer);
+    const now = Date.now();
+    const active = [];
+    let soonestExpiry = Infinity;
+
+    Object.entries(latestUsers || {}).forEach(([mobile, entry]) => {
+      if (mobile === selfMobile || !entry || !entry.updatedAt) return;
+      const age = now - entry.updatedAt;
+      if (age < TYPING_TTL_MS) {
+        active.push({ mobile, name: entry.name || 'User', role: entry.role || '' });
+        soonestExpiry = Math.min(soonestExpiry, TYPING_TTL_MS - age);
+      }
+    });
+
+    onUpdate(active);
+    if (active.length > 0 && Number.isFinite(soonestExpiry)) {
+      expiryTimer = setTimeout(emitActive, soonestExpiry + 50);
+    }
+  };
+
+  const unsub = onSnapshot(
+    doc(db, 'typing', typingDocId(chatId)),
+    (snap) => {
+      latestUsers = snap.exists() ? snap.data()?.users || {} : {};
+      emitActive();
+    },
+    () => {
+      onUpdate([]);
+    }
+  );
+
+  return () => {
+    clearTimeout(expiryTimer);
+    unsub();
+  };
 }

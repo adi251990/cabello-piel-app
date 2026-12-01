@@ -6,6 +6,7 @@ import {
   isLiveFirestoreEnabled,
   subscribeLiveChats,
   subscribeLiveMessages,
+  subscribeLiveTyping,
 } from './services/api';
 import LoginScreen from './components/LoginScreen';
 import Sidebar from './components/Sidebar';
@@ -49,6 +50,7 @@ function ChatAppShell() {
   const [activeChatId, setActiveChatId] = useState(null);
   const [activeChatFallback, setActiveChatFallback] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [typingUsers, setTypingUsers] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -225,12 +227,40 @@ function ChatAppShell() {
     }
   }, [session, activeChatId, messages, loadingOlder]);
 
+  const loadTyping = useCallback(
+    async (chatId) => {
+      if (!session || !chatId || isLiveFirestoreEnabled()) return;
+      try {
+        const res = await apiCall({ a: 'getTyping', chat: chatId }, session);
+        if (activeChatIdRef.current === chatId) {
+          setTypingUsers(res.typingUsers || []);
+        }
+      } catch {
+        // Ignore if remote backend does not implement getTyping
+      }
+    },
+    [session]
+  );
+
+  const handleTyping = useCallback(
+    async (chatId, isTyping) => {
+      if (!session || !chatId) return;
+      try {
+        await apiCall({ a: 'typing', chat: chatId, isTyping }, session);
+      } catch {
+        // Ignore transient typing indicator errors
+      }
+    },
+    [session]
+  );
+
   useEffect(() => {
     if (!session) {
       setActiveChatId(null);
       setActiveChatFallback(null);
       setChats([]);
       setMessages([]);
+      setTypingUsers([]);
       setHasMore(false);
       prevUnreadTotalRef.current = 0;
       return;
@@ -254,12 +284,19 @@ function ChatAppShell() {
             markChatRead(activeChatId);
           })
         : () => {};
+      const unsubTyping = activeChatId
+        ? subscribeLiveTyping(activeChatId, session.mobile, (activeTypers) => {
+            if (activeChatIdRef.current !== activeChatId) return;
+            setTypingUsers(activeTypers || []);
+          })
+        : () => {};
       const settingsTimer = setInterval(() => {
         refreshSettings();
       }, 30000);
       return () => {
         unsubChats();
         unsubMsgs();
+        unsubTyping();
         clearInterval(settingsTimer);
       };
     }
@@ -269,6 +306,7 @@ function ChatAppShell() {
       refreshSettings();
       if (activeChatId) {
         loadMessages(activeChatId);
+        loadTyping(activeChatId);
       }
     }, 6000);
 
@@ -278,6 +316,7 @@ function ChatAppShell() {
         refreshSettings();
         if (activeChatId) {
           loadMessages(activeChatId);
+          loadTyping(activeChatId);
         }
       }
     };
@@ -287,6 +326,7 @@ function ChatAppShell() {
       refreshSettings();
       if (activeChatId) {
         loadMessages(activeChatId);
+        loadTyping(activeChatId);
       }
     };
     window.addEventListener('storage', onStorage);
@@ -297,7 +337,7 @@ function ChatAppShell() {
       window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [session, activeChatId, loadList, loadMessages, refreshSettings]);
+  }, [session, activeChatId, loadList, loadMessages, loadTyping, refreshSettings, markChatRead, soundEnabled]);
 
   const handleSelectChat = (chatObj) => {
     if (chatObj.chat === activeChatIdRef.current) {
@@ -308,13 +348,59 @@ function ChatAppShell() {
     setActiveChatId(chatObj.chat);
     setActiveChatFallback(chatObj);
     setMessages([]);
+    setTypingUsers([]);
     setHasMore(false);
     loadMessages(chatObj.chat);
+    loadTyping(chatObj.chat);
   };
 
-  const handleSendMessage = async (chatId, text, file, replyTo) => {
-    await apiCall({ a: 'send', chat: chatId, text, file, replyTo }, session);
-    await Promise.all([loadMessages(chatId), loadList()]);
+  const handleSendMessage = async (chatId, text, file, replyTo, previewUrl = '') => {
+    const cleanText = String(text || '').trim();
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const nowIso = new Date().toISOString();
+    const optimisticMsg = {
+      id: tempId,
+      chat: chatId,
+      from: session.mobile,
+      name: session.name,
+      role: session.role,
+      text: cleanText,
+      fileId: file ? tempId : '',
+      fileName: file?.name || '',
+      mime: file?.mime || '',
+      fileUrl: previewUrl || '',
+      time: nowIso,
+      replyTo: replyTo || null,
+      pending: true,
+    };
+
+    if (activeChatIdRef.current === chatId) {
+      setMessages((prev) => [...prev, optimisticMsg]);
+    }
+    setChats((prev) =>
+      prev.map((c) =>
+        c.chat === chatId
+          ? {
+              ...c,
+              text: cleanText || (file?.name ? `📎 ${file.name}` : c.text),
+              time: nowIso,
+              unreadCount: 0,
+            }
+          : c
+      )
+    );
+
+    try {
+      await apiCall({ a: 'send', chat: chatId, text, file, replyTo }, session);
+      if (!isLiveFirestoreEnabled()) {
+        await Promise.all([loadMessages(chatId), loadList()]);
+      }
+    } catch (err) {
+      if (activeChatIdRef.current === chatId) {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      }
+      throw err;
+    }
   };
 
   const handleReactMessage = async (chatId, messageId, emoji) => {
@@ -382,6 +468,7 @@ function ChatAppShell() {
         chat={activeChat}
         team={team}
         messages={messages}
+        typingUsers={typingUsers}
         hasMore={hasMore}
         loadingMsgs={loadingMsgs}
         loadingOlder={loadingOlder}
@@ -389,8 +476,10 @@ function ChatAppShell() {
         onBack={() => {
           setActiveChatId(null);
           setActiveChatFallback(null);
+          setTypingUsers([]);
         }}
         onSendMessage={handleSendMessage}
+        onTyping={handleTyping}
         onRefreshMsgs={() => activeChat && loadMessages(activeChat.chat)}
         onReactMessage={handleReactMessage}
         onDeleteMessage={handleDeleteMessage}

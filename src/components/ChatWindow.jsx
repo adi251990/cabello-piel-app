@@ -176,12 +176,14 @@ export default function ChatWindow({
   chat,
   team,
   messages,
+  typingUsers = [],
   hasMore,
   loadingMsgs,
   loadingOlder,
   onLoadOlder,
   onBack,
   onSendMessage,
+  onTyping,
   onRefreshMsgs,
   onReactMessage,
   onDeleteMessage,
@@ -209,6 +211,19 @@ export default function ChatWindow({
   const chunksRef = useRef([]);
   const recTimerRef = useRef(null);
   const discardRecordingRef = useRef(false);
+  const typingTimeoutRef = useRef(null);
+  const lastTypingSentRef = useRef(0);
+  const isTypingActiveRef = useRef(false);
+
+  const stopTyping = (targetChatId = chat?.chat) => {
+    clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = null;
+    if (isTypingActiveRef.current && targetChatId && onTyping) {
+      isTypingActiveRef.current = false;
+      lastTypingSentRef.current = 0;
+      onTyping(targetChatId, false);
+    }
+  };
 
   const cleanupRecording = () => {
     clearInterval(recTimerRef.current);
@@ -227,6 +242,7 @@ export default function ChatWindow({
   };
 
   useEffect(() => {
+    const currentChatId = chat?.chat;
     cleanupRecording();
     setText('');
     setStagedFile(null);
@@ -237,7 +253,10 @@ export default function ChatWindow({
     setShowComposerEmojis(false);
     setMessageEmojiPickerId(null);
     setMessageActionError('');
-    return () => cleanupRecording();
+    return () => {
+      cleanupRecording();
+      stopTyping(currentChatId);
+    };
   }, [chat?.chat]);
 
   useEffect(() => {
@@ -247,7 +266,7 @@ export default function ChatWindow({
     if (isNearBottom || messages.length <= 20) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages.length, chat?.chat]);
+  }, [messages.length, typingUsers.length, chat?.chat]);
 
   if (!chat) {
     return (
@@ -360,19 +379,54 @@ export default function ChatWindow({
     cleanupRecording();
   };
 
+  const handleTextChange = (e) => {
+    const nextVal = e.target.value;
+    setText(nextVal);
+    if (!chat?.chat || !chat.canPost || !onTyping) return;
+
+    if (!nextVal.trim()) {
+      stopTyping(chat.chat);
+      return;
+    }
+
+    const now = Date.now();
+    if (!isTypingActiveRef.current || now - lastTypingSentRef.current > 2000) {
+      isTypingActiveRef.current = true;
+      lastTypingSentRef.current = now;
+      onTyping(chat.chat, true);
+    }
+    clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      stopTyping(chat.chat);
+    }, 2500);
+  };
+
   const handleSend = async () => {
     const trimmed = text.trim();
     if (!trimmed && !stagedFile) return;
+    stopTyping(chat.chat);
+    const currentStagedFile = stagedFile;
+    const currentReplyTo = replyTo;
+    const filePayload = currentStagedFile
+      ? { name: currentStagedFile.name, mime: currentStagedFile.mime, b64: currentStagedFile.b64 }
+      : undefined;
+    const previewUrl = currentStagedFile?.previewUrl || '';
+    const replyPayload = currentReplyTo ? { id: currentReplyTo.id } : null;
+
+    setText('');
+    setStagedFile(null);
+    setReplyTo(null);
     setSending(true);
     try {
-      const filePayload = stagedFile
-        ? { name: stagedFile.name, mime: stagedFile.mime, b64: stagedFile.b64 }
-        : undefined;
-      await onSendMessage(chat.chat, trimmed, filePayload, replyTo ? { id: replyTo.id } : null);
-      setText('');
-      setStagedFile(null);
-      setReplyTo(null);
+      if (previewUrl) {
+        await onSendMessage(chat.chat, trimmed, filePayload, replyPayload, previewUrl);
+      } else {
+        await onSendMessage(chat.chat, trimmed, filePayload, replyPayload);
+      }
     } catch (err) {
+      setText((prev) => prev || trimmed);
+      if (currentStagedFile) setStagedFile(currentStagedFile);
+      if (currentReplyTo) setReplyTo(currentReplyTo);
       alert(err.message || 'Failed to send message.');
     } finally {
       setSending(false);
@@ -458,7 +512,11 @@ export default function ChatWindow({
               title={chat.peerAvailable === false ? 'Unavailable' : 'Available'}
             />
             <span>
-              {chat.peerAvailable === false ? 'Unavailable' : 'Available'}
+              {typingUsers.length > 0
+                ? 'typing…'
+                : chat.peerAvailable === false
+                ? 'Unavailable'
+                : 'Available'}
               {!chat.canPost ? ' · View-only supervisory access' : ''}
             </span>
           </small>
@@ -555,6 +613,7 @@ export default function ChatWindow({
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
+                    {m.pending ? ' · Sending…' : ''}
                   </time>
                   {!isDeleted && Array.isArray(m.reactions) && m.reactions.length > 0 && (
                     <div className="message-reactions" aria-label="Message reactions">
@@ -644,6 +703,20 @@ export default function ChatWindow({
               </React.Fragment>
             );
           })
+        )}
+        {typingUsers.length > 0 && (
+          <div className="typing-indicator" role="status" aria-live="polite">
+            <span className="typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span>
+              {typingUsers.length === 1
+                ? `${typingUsers[0].name} is typing…`
+                : `${typingUsers.map((u) => u.name).join(', ')} are typing…`}
+            </span>
+          </div>
         )}
         <div ref={bottomRef} />
       </div>
@@ -873,7 +946,7 @@ export default function ChatWindow({
                   : 'Type a message or record a voice note…'
               }
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={handleTextChange}
               onKeyDown={handleKeyDown}
             />
             <button
