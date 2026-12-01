@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
-import { apiCall } from './services/api';
+import {
+  apiCall,
+  isLiveFirestoreEnabled,
+  subscribeLiveChats,
+  subscribeLiveMessages,
+} from './services/api';
 import LoginScreen from './components/LoginScreen';
 import Sidebar from './components/Sidebar';
 import ChatWindow from './components/ChatWindow';
@@ -231,6 +236,32 @@ function ChatAppShell() {
       return;
     }
     loadList();
+    if (isLiveFirestoreEnabled()) {
+      const unsubChats = subscribeLiveChats(session, ({ chats: nextChats, team: nextTeam }) => {
+        setTeam(nextTeam || {});
+        setChats(nextChats || []);
+        const totalUnread = (nextChats || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+        if (totalUnread > prevUnreadTotalRef.current && soundEnabled) {
+          playNotificationChime();
+        }
+        prevUnreadTotalRef.current = totalUnread;
+      });
+      const unsubMsgs = activeChatId
+        ? subscribeLiveMessages(activeChatId, PAGE_SIZE, (liveMsgs) => {
+            setMessages(liveMsgs);
+            markChatRead(activeChatId);
+          })
+        : () => {};
+      const settingsTimer = setInterval(() => {
+        refreshSettings();
+      }, 30000);
+      return () => {
+        unsubChats();
+        unsubMsgs();
+        clearInterval(settingsTimer);
+      };
+    }
+
     const timer = setInterval(() => {
       loadList();
       refreshSettings();
@@ -290,6 +321,11 @@ function ChatAppShell() {
     await Promise.all([loadMessages(chatId), loadList()]);
   };
 
+  const handleArchiveChat = async (chatId, archived) => {
+    await apiCall({ a: 'archiveChat', chat: chatId, archived }, session);
+    await loadList();
+  };
+
   const handleToggleAvailability = async () => {
     if (!session) return;
     const nextAvailable = session.available === false;
@@ -322,6 +358,7 @@ function ChatAppShell() {
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
         onToggleAvailability={handleToggleAvailability}
+        onArchiveChat={handleArchiveChat}
       />
       <div
         className="sidebar-resizer"

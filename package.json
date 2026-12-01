@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "firebase": "^13.4.0",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.1.0",
     "react": "^18.3.1",

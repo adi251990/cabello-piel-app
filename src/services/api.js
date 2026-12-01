@@ -1,4 +1,10 @@
 import { localApiCall } from './localBackend';
+import { isFirebaseConfigured } from './firebaseConfig';
+import {
+  firebaseApiCall,
+  subscribeFirebaseChats,
+  subscribeFirebaseMessages,
+} from './firebaseBackend';
 import { getCachedFile, putCachedFile, base64ToBlob } from './fileCacheDb';
 
 export const CLINIC_WEBSITE = 'https://www.drprashantinnarkar.com';
@@ -10,6 +16,20 @@ let onSessionExpired = null;
 
 export function setSessionExpiredHandler(fn) {
   onSessionExpired = fn;
+}
+
+export function isLiveFirestoreEnabled() {
+  return isFirebaseConfigured();
+}
+
+export function subscribeLiveChats(session, onUpdate) {
+  if (!isFirebaseConfigured()) return () => {};
+  return subscribeFirebaseChats(session, onUpdate);
+}
+
+export function subscribeLiveMessages(chatId, limitCount, onUpdate) {
+  if (!isFirebaseConfigured()) return () => {};
+  return subscribeFirebaseMessages(chatId, limitCount, onUpdate);
 }
 
 function postRaw(url, body) {
@@ -31,6 +51,19 @@ export async function apiCall(payload, session = null) {
     ? { ...payload, mobile: session.mobile, token: session.token }
     : payload;
 
+  // 1. Free-tier Firebase Firestore (instant live cross-device chat)
+  if (isFirebaseConfigured()) {
+    try {
+      return await firebaseApiCall(fullPayload);
+    } catch (err) {
+      if (/Session/i.test(err.message) && onSessionExpired) {
+        onSessionExpired();
+      }
+      throw err;
+    }
+  }
+
+  // 2. Standalone browser storage fallback
   if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(API_URL)) {
     try {
       return await localApiCall(fullPayload);
@@ -42,6 +75,7 @@ export async function apiCall(payload, session = null) {
     }
   }
 
+  // 3. Google Apps Script Web App backend
   const body = JSON.stringify(fullPayload);
   let text;
   try {
@@ -130,7 +164,6 @@ export function blobToBase64(blob) {
   });
 }
 
-// Direct media streaming + IndexedDB offline blob cache (replaces localStorage for files)
 const activeObjectUrls = new Map();
 
 export async function fetchDriveFileUrl(fileId, session, directUrl = '') {
@@ -139,7 +172,6 @@ export async function fetchDriveFileUrl(fileId, session, directUrl = '') {
     return activeObjectUrls.get(fileId);
   }
 
-  // 1. Check IndexedDB offline cache first
   const cached = await getCachedFile(fileId).catch(() => null);
   if (cached?.blob) {
     const url = URL.createObjectURL(cached.blob);
@@ -147,7 +179,6 @@ export async function fetchDriveFileUrl(fileId, session, directUrl = '') {
     return url;
   }
 
-  // 2. Fetch from backend (direct URL, Blob, or base64 fallback) and cache in IndexedDB
   const res = await apiCall({ a: 'file', id: fileId }, session);
   if (res.url) return res.url;
 

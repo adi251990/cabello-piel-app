@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cabello-Piel Clinic Chat collections (Spark free plan)
+    // Note: For strict per-user Firebase Auth rules, enable Firebase Auth and match request.auth.uid.
+    match /users/{mobile} {
+      allow read, write: if true;
+    }
+    match /messages/{msgId} {
+      allow read, write: if true;
+    }
+    match /files/{fileId} {
+      allow read, write: if true;
+      match /chunks/{chunkId} {
+        allow read, write: if true;
+      }
+    }
+    match /readReceipts/{mobile} {
+      allow read, write: if true;
+    }
+    match /settings/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
