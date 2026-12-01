@@ -83,7 +83,7 @@ describe('App Integration', () => {
     });
 
     // Re-clicking the same active chat tile must keep messages visible
-    await user.click(screen.getByText(/Kavya Nair \(9876543210\) ↔ Doctor/));
+    await user.click(screen.getAllByText(/Kavya Nair \(9876543210\) ↔ Doctor/)[0]);
     expect(screen.queryByText(/No messages yet/i)).not.toBeInTheDocument();
     expect(
       screen.getAllByText('Hello Kavya, please share your scalp photo.').length
