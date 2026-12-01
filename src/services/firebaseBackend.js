@@ -16,6 +16,10 @@ import { putCachedFile, getCachedFile } from './fileCacheDb';
 
 const CHUNK_SIZE = 650000; // < 1 MiB Firestore document limit (100% free Spark plan)
 
+function typingDocId(chatId) {
+  return String(chatId || '').replace(/\|/g, '__');
+}
+
 const DEFAULT_SETTINGS = {
   g: '#0e6232',
   p: '#6b214f',
@@ -383,10 +387,6 @@ export async function firebaseApiCall(payload) {
 
     return { msgs, canPost: target.canPost, hasMore, totalCount: allMsgs.length };
   }
-
-function typingDocId(chatId) {
-  return String(chatId || '').replace(/\|/g, '__');
-}
 
 function canUserPostInChat(chatId, user) {
   const [left, right] = String(chatId || '').split('|');
