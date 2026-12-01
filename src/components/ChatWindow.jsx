@@ -133,7 +133,7 @@ export default function ChatWindow({
       <main className="chat-main">
         <div className="empty-state">
           <img
-            src="/clinic-logo.jpg"
+            src="./clinic-logo.jpg"
             alt="Cabello-Piel Clinic"
             style={{ width: 76, height: 76, borderRadius: '50%', marginBottom: 12 }}
           />

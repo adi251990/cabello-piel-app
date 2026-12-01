@@ -48,7 +48,7 @@ export default function LoginScreen() {
     <div className="login-page">
       <form className="login-card" onSubmit={handleSubmit}>
         <img
-          src="/clinic-logo.jpg"
+          src="./clinic-logo.jpg"
           alt="Cabello-Piel Hair, Skin & Laser Clinic — Dr. Prashant Innarkar"
           className="login-logo"
         />

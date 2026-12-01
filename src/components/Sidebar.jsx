@@ -66,7 +66,7 @@ export default function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-top">
-        <img src="/clinic-logo.jpg" alt="Cabello-Piel Clinic Logo" />
+        <img src="./clinic-logo.jpg" alt="Cabello-Piel Clinic Logo" />
         <div className="sidebar-user">
           <b>{session.name}</b>
           <small>{roleText}</small>
