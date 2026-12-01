@@ -500,14 +500,18 @@ function canUserPostInChat(chatId, user) {
       };
     }
 
-    await Promise.all([
-      addDoc(collection(db, 'messages'), msgPayload),
-      setDoc(doc(db, 'readReceipts', user.mobile), { [payload.chat]: nowIso }, { merge: true }),
+    await addDoc(collection(db, 'messages'), msgPayload);
+    Promise.all([
+      setDoc(
+        doc(db, 'readReceipts', user.mobile),
+        { [payload.chat]: nowIso, delivered: { [payload.chat]: nowIso } },
+        { merge: true }
+      ).catch(() => {}),
       setDoc(
         doc(db, 'typing', typingDocId(payload.chat)),
         { users: { [user.mobile]: null } },
         { merge: true }
-      ),
+      ).catch(() => {}),
     ]);
     return { ok: true };
   }
