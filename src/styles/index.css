@@ -644,6 +644,14 @@ select {
   object-fit: cover;
 }
 
+.msg-pdf-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
 .msg-pdf {
   display: inline-flex;
   align-items: center;
@@ -655,12 +663,34 @@ select {
   font-weight: 600;
   font-size: 13px;
   text-decoration: none;
-  margin: 4px 0 6px;
   border: 1px solid #e0ccd8;
 }
 
 .msg-pdf:hover {
   background: #ebd8e4;
+}
+
+.msg-pdf-dl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--g);
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg-pdf-dl:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.msg-pdf-dl:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .empty-state {

@@ -9,6 +9,7 @@ import {
   X,
   Eye,
   RefreshCw,
+  Download,
 } from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
 import { fetchDriveFileUrl, prepareAttachment } from '../services/api';
@@ -70,6 +71,12 @@ function DriveImage({ fileId, fileUrl, fileName, session, onPreview }) {
 
 function DrivePdfLink({ fileId, fileUrl, fileName, session }) {
   const [opening, setOpening] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  const safeName = (() => {
+    const base = (fileName || 'lab-report.pdf').trim();
+    return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
+  })();
 
   const handleOpen = async (e) => {
     e.preventDefault();
@@ -84,11 +91,40 @@ function DrivePdfLink({ fileId, fileUrl, fileName, session }) {
     }
   };
 
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const url = await fetchDriveFileUrl(fileId, session, fileUrl);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      alert(err.message || 'Could not download PDF report.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
-    <a href="#pdf" className="msg-pdf" onClick={handleOpen}>
-      <FileText size={16} />
-      <span>{opening ? 'Opening PDF…' : fileName || 'Lab Report (PDF)'}</span>
-    </a>
+    <div className="msg-pdf-wrap">
+      <a href="#pdf" className="msg-pdf" onClick={handleOpen} title="Open PDF in new tab">
+        <FileText size={16} />
+        <span>{opening ? 'Opening PDF…' : safeName}</span>
+      </a>
+      <button
+        type="button"
+        className="msg-pdf-dl"
+        onClick={handleDownload}
+        disabled={downloading}
+        title={`Download ${safeName}`}
+      >
+        <Download size={14} />
+        <span>{downloading ? 'Saving…' : 'Download'}</span>
+      </button>
+    </div>
   );
 }
 
