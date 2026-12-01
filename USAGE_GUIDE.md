@@ -96,6 +96,7 @@ The app uses a WhatsApp/JioChat-style 10-digit mobile number and 4–6 digit PIN
 - **Unread Badges & Notifications:** Unread message counts appear on each chat row; click the **Bell** icon in the sidebar header to mute/unmute chimes and browser notifications.
 - **Message Pagination:** Chats load the latest **30 messages** first; tap **Load older messages** at the top of the chat to fetch earlier history.
 - **IndexedDB Media Cache:** Skin/hair photos and PDF lab reports are cached as binary `Blob`s in IndexedDB (`cpchat_media_idb`) rather than `localStorage` for reliable offline/local performance.
+- **Emoji, Reactions, Replies & Delete:** Insert emojis in the composer, react to messages, reply with quoted context, and soft-delete messages. Users can delete their own messages; Doctor can delete any message. When using the optional Apps Script backend, its handler must also implement `reactMessage` and `deleteMessage`, and persist message IDs, replies, reactions, and deletion markers.
 
 ---
 

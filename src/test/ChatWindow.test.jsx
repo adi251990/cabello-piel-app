@@ -63,6 +63,73 @@ describe('ChatWindow', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
   });
 
+  it('inserts emoji into the composer and sends a quoted reply', async () => {
+    const user = userEvent.setup();
+    const onSendMessage = vi.fn().mockResolvedValue(undefined);
+    renderChatWindow({
+      messages: [
+        {
+          id: 'message-1',
+          from: '9876543210',
+          name: 'Aarav Sharma',
+          role: 'patient',
+          text: 'I have a question.',
+          time: new Date().toISOString(),
+        },
+      ],
+      extraProps: { onSendMessage },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Add emoji' }));
+    await user.click(screen.getByRole('button', { name: 'Insert ❤️' }));
+    expect(screen.getByPlaceholderText(/Type a message/i)).toHaveValue('❤️');
+
+    await user.click(screen.getByRole('button', { name: 'Reply to message' }));
+    expect(screen.getByText('Replying to Aarav Sharma')).toBeInTheDocument();
+    const composer = screen.getByPlaceholderText(/Type a message/i);
+    await user.clear(composer);
+    await user.type(composer, 'I can help.');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await waitFor(() => {
+      expect(onSendMessage).toHaveBeenCalledWith(
+        '9876543210|doctor',
+        'I can help.',
+        undefined,
+        { id: 'message-1' }
+      );
+    });
+  });
+
+  it('adds message reactions and lets a Doctor soft-delete a message', async () => {
+    const user = userEvent.setup();
+    const onReactMessage = vi.fn().mockResolvedValue(undefined);
+    const onDeleteMessage = vi.fn().mockResolvedValue(undefined);
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderChatWindow({
+      messages: [
+        {
+          id: 'message-2',
+          from: '9876543210',
+          name: 'Aarav Sharma',
+          role: 'patient',
+          text: 'Please review this.',
+          time: new Date().toISOString(),
+        },
+      ],
+      extraProps: { onReactMessage, onDeleteMessage },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'React to message' }));
+    await user.click(screen.getByRole('button', { name: 'React 👍' }));
+    expect(onReactMessage).toHaveBeenCalledWith('9876543210|doctor', 'message-2', '👍');
+
+    await user.click(screen.getByRole('button', { name: 'Delete message' }));
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(onDeleteMessage).toHaveBeenCalledWith('9876543210|doctor', 'message-2');
+    confirmSpy.mockRestore();
+  });
+
   it('renders PDF attachment with a working Download button', async () => {
     const user = userEvent.setup();
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});

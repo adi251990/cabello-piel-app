@@ -1,6 +1,7 @@
 import { putCachedFile, getCachedFile, countCachedFiles } from './fileCacheDb.js';
 
 const DB_KEY = 'cpchat_local_db_v1';
+const MESSAGE_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 function defaultDb() {
   return {
@@ -50,6 +51,10 @@ function loadDb() {
     }
     const parsed = JSON.parse(raw);
     if (!parsed.readReceipts) parsed.readReceipts = {};
+    parsed.messages = (parsed.messages || []).map((message, index) => ({
+      ...message,
+      id: message.id || `legacy-${index}-${message.time || ''}-${message.from || ''}`,
+    }));
     return parsed;
   } catch {
     return defaultDb();
@@ -185,7 +190,9 @@ function buildUserChats(db, user) {
   db.messages.forEach((m) => {
     if (chatMap.has(m.chat)) {
       const entry = chatMap.get(m.chat);
-      entry.text = m.text || (m.fileName ? `📎 ${m.fileName}` : '');
+      entry.text = m.deletedAt
+        ? 'This message was deleted'
+        : m.text || (m.fileName ? `📎 ${m.fileName}` : '');
       entry.time = m.time;
       const lastRead = userReads[m.chat] || '';
       if (m.from !== user.mobile && (!lastRead || m.time > lastRead)) {
@@ -310,6 +317,23 @@ export async function localApiCall(payload) {
       throw new Error('Cannot send an empty message.');
     }
 
+    let replyTo = null;
+    if (payload.replyTo?.id) {
+      const original = db.messages.find(
+        (message) => message.id === payload.replyTo.id && message.chat === payload.chat
+      );
+      if (!original) {
+        throw new Error('The message you are replying to could not be found.');
+      }
+      replyTo = {
+        id: original.id,
+        name: original.name,
+        text: original.deletedAt ? '' : original.text,
+        fileName: original.deletedAt ? '' : original.fileName,
+        deleted: Boolean(original.deletedAt),
+      };
+    }
+
     let fileId = '';
     let fileName = '';
     let mime = '';
@@ -321,6 +345,7 @@ export async function localApiCall(payload) {
     }
     const nowIso = new Date().toISOString();
     db.messages.push({
+      id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
       chat: payload.chat,
       from: user.mobile,
       name: user.name,
@@ -330,6 +355,7 @@ export async function localApiCall(payload) {
       fileName,
       mime,
       time: nowIso,
+      replyTo,
     });
     if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
     db.readReceipts[user.mobile][payload.chat] = nowIso;
@@ -337,11 +363,73 @@ export async function localApiCall(payload) {
     return { ok: true };
   }
 
+  if (action === 'reactMessage') {
+    if (!MESSAGE_REACTIONS.includes(payload.emoji)) {
+      throw new Error('Unsupported reaction.');
+    }
+    const { chats } = buildUserChats(db, user);
+    if (!chats.some((c) => c.chat === payload.chat)) {
+      throw new Error('Access denied: you are not a participant in this conversation.');
+    }
+    const message = db.messages.find(
+      (item) => item.id === payload.messageId && item.chat === payload.chat
+    );
+    if (!message || message.deletedAt) {
+      throw new Error('Message not found or already deleted.');
+    }
+    if (!Array.isArray(message.reactions)) message.reactions = [];
+    let reaction = message.reactions.find((item) => item.emoji === payload.emoji);
+    if (!reaction) {
+      reaction = { emoji: payload.emoji, users: [] };
+      message.reactions.push(reaction);
+    }
+    if (!Array.isArray(reaction.users)) reaction.users = [];
+    if (reaction.users.includes(user.mobile)) {
+      reaction.users = reaction.users.filter((mobile) => mobile !== user.mobile);
+      if (reaction.users.length === 0) {
+        message.reactions = message.reactions.filter((item) => item !== reaction);
+      }
+    } else {
+      reaction.users.push(user.mobile);
+    }
+    saveDb(db);
+    return { reactions: message.reactions };
+  }
+
+  if (action === 'deleteMessage') {
+    const { chats } = buildUserChats(db, user);
+    if (!chats.some((c) => c.chat === payload.chat)) {
+      throw new Error('Access denied: you are not a participant in this conversation.');
+    }
+    const message = db.messages.find(
+      (item) => item.id === payload.messageId && item.chat === payload.chat
+    );
+    if (!message) throw new Error('Message not found.');
+    if (message.deletedAt) return { ok: true };
+    if (message.from !== user.mobile && user.role !== 'doctor') {
+      throw new Error('You can delete only your own messages.');
+    }
+    message.deletedAt = new Date().toISOString();
+    message.deletedBy = user.mobile;
+    db.messages.forEach((item) => {
+      if (item.replyTo?.id === message.id) {
+        item.replyTo = {
+          ...item.replyTo,
+          text: '',
+          fileName: '',
+          deleted: true,
+        };
+      }
+    });
+    saveDb(db);
+    return { ok: true, deletedAt: message.deletedAt };
+  }
+
   if (action === 'file') {
     const { chats } = buildUserChats(db, user);
     const authorizedChatIds = new Set(chats.map((c) => c.chat));
     const message = db.messages.find(
-      (m) => m.fileId === payload.id && authorizedChatIds.has(m.chat)
+      (m) => m.fileId === payload.id && !m.deletedAt && authorizedChatIds.has(m.chat)
     );
     if (!message) {
       throw new Error('Access denied: you cannot access this file.');
@@ -443,8 +531,8 @@ export async function localApiCall(payload) {
         fromMobile: m.from,
         fromName: m.name,
         fromRole: m.role,
-        text: m.text,
-        fileName: m.fileName,
+        text: m.deletedAt ? '[deleted]' : m.text,
+        fileName: m.deletedAt ? '' : m.fileName,
       })),
     };
   }

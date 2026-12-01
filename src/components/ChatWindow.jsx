@@ -13,11 +13,15 @@ import {
   Mic,
   Square,
   Trash2,
+  Reply,
+  Smile,
 } from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
 import { fetchDriveFileUrl, prepareAttachment, blobToBase64 } from '../services/api';
 import { getChatDisplayName, formatDateDivider } from '../utils/chatHelpers';
 import AppointmentComposerModal from './AppointmentComposerModal';
+
+const MESSAGE_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 function DriveImage({ fileId, fileUrl, fileName, session, onPreview }) {
   const [url, setUrl] = useState(fileUrl || null);
@@ -179,6 +183,8 @@ export default function ChatWindow({
   onBack,
   onSendMessage,
   onRefreshMsgs,
+  onReactMessage,
+  onDeleteMessage,
 }) {
   const { session } = useAuth();
   const [text, setText] = useState('');
@@ -189,8 +195,13 @@ export default function ChatWindow({
   const [dragOver, setDragOver] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [replyTo, setReplyTo] = useState(null);
+  const [showComposerEmojis, setShowComposerEmojis] = useState(false);
+  const [messageEmojiPickerId, setMessageEmojiPickerId] = useState(null);
+  const [messageActionError, setMessageActionError] = useState('');
 
   const fileInputRef = useRef(null);
+  const textAreaRef = useRef(null);
   const bottomRef = useRef(null);
   const messagesAreaRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -222,6 +233,10 @@ export default function ChatWindow({
     setLightboxUrl(null);
     setShowApptModal(false);
     setDragOver(false);
+    setReplyTo(null);
+    setShowComposerEmojis(false);
+    setMessageEmojiPickerId(null);
+    setMessageActionError('');
     return () => cleanupRecording();
   }, [chat?.chat]);
 
@@ -353,9 +368,10 @@ export default function ChatWindow({
       const filePayload = stagedFile
         ? { name: stagedFile.name, mime: stagedFile.mime, b64: stagedFile.b64 }
         : undefined;
-      await onSendMessage(chat.chat, trimmed, filePayload);
+      await onSendMessage(chat.chat, trimmed, filePayload, replyTo ? { id: replyTo.id } : null);
       setText('');
       setStagedFile(null);
+      setReplyTo(null);
     } catch (err) {
       alert(err.message || 'Failed to send message.');
     } finally {
@@ -367,6 +383,47 @@ export default function ChatWindow({
     if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 760) {
       e.preventDefault();
       handleSend();
+    }
+  };
+
+  const insertEmoji = (emoji) => {
+    const input = textAreaRef.current;
+    if (!input) {
+      setText((current) => current + emoji);
+      setShowComposerEmojis(false);
+      return;
+    }
+    const start = input.selectionStart ?? text.length;
+    const end = input.selectionEnd ?? start;
+    const nextText = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
+    setText(nextText);
+    setShowComposerEmojis(false);
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
+  const handleReact = async (messageId, emoji) => {
+    if (!onReactMessage) return;
+    setMessageActionError('');
+    try {
+      await onReactMessage(chat.chat, messageId, emoji);
+      setMessageEmojiPickerId(null);
+    } catch (err) {
+      setMessageActionError(err.message || 'Could not add reaction.');
+    }
+  };
+
+  const handleDelete = async (messageId) => {
+    if (!onDeleteMessage || !window.confirm('Delete this message? It will remain marked as deleted.')) {
+      return;
+    }
+    setMessageActionError('');
+    try {
+      await onDeleteMessage(chat.chat, messageId);
+    } catch (err) {
+      setMessageActionError(err.message || 'Could not delete message.');
     }
   };
 
@@ -435,6 +492,9 @@ export default function ChatWindow({
         ) : (
           messages.map((m, idx) => {
             const isMe = m.from === session.mobile;
+            const messageId = m.id || `legacy-${idx}-${m.time || ''}-${m.from || ''}`;
+            const isDeleted = Boolean(m.deletedAt);
+            const canDelete = session.role === 'doctor' || isMe;
             const dateLabel = formatDateDivider(m.time);
             const showDivider = dateLabel && dateLabel !== lastDateStr;
             if (showDivider) lastDateStr = dateLabel;
@@ -444,42 +504,142 @@ export default function ChatWindow({
               : `${m.name}${m.role !== 'patient' ? ` · ${ROLE_LABELS[m.role] || m.role}` : ''}`;
 
             return (
-              <React.Fragment key={`${m.time}-${idx}`}>
+              <React.Fragment key={messageId}>
                 {showDivider && <div className="date-divider">{dateLabel}</div>}
                 <div className={`msg-bubble ${isMe ? 'me' : ''}`}>
                   <span className="msg-sender">{senderLabel}</span>
-                  {m.fileId && /^image/i.test(m.mime) && (
-                    <DriveImage
-                      fileId={m.fileId}
-                      fileUrl={m.fileUrl}
-                      fileName={m.fileName}
-                      session={session}
-                      onPreview={setLightboxUrl}
-                    />
+                  {m.replyTo && (
+                    <div className="msg-reply-quote">
+                      <b>{m.replyTo.name || 'Message'}</b>
+                      <span>
+                        {m.replyTo.deleted
+                          ? 'This message was deleted'
+                          : m.replyTo.text || m.replyTo.fileName || 'Attachment'}
+                      </span>
+                    </div>
                   )}
-                  {m.fileId && /^audio/i.test(m.mime) && (
-                    <DriveAudioPlayer
-                      fileId={m.fileId}
-                      fileUrl={m.fileUrl}
-                      fileName={m.fileName}
-                      session={session}
-                    />
+                  {isDeleted ? (
+                    <div className="msg-deleted">This message was deleted</div>
+                  ) : (
+                    <>
+                      {m.fileId && /^image/i.test(m.mime) && (
+                        <DriveImage
+                          fileId={m.fileId}
+                          fileUrl={m.fileUrl}
+                          fileName={m.fileName}
+                          session={session}
+                          onPreview={setLightboxUrl}
+                        />
+                      )}
+                      {m.fileId && /^audio/i.test(m.mime) && (
+                        <DriveAudioPlayer
+                          fileId={m.fileId}
+                          fileUrl={m.fileUrl}
+                          fileName={m.fileName}
+                          session={session}
+                        />
+                      )}
+                      {m.fileId && !/^image|^audio/i.test(m.mime) && (
+                        <DrivePdfLink
+                          fileId={m.fileId}
+                          fileUrl={m.fileUrl}
+                          fileName={m.fileName}
+                          session={session}
+                        />
+                      )}
+                      {m.text && <div className="msg-text">{m.text}</div>}
+                    </>
                   )}
-                  {m.fileId && !/^image|^audio/i.test(m.mime) && (
-                    <DrivePdfLink
-                      fileId={m.fileId}
-                      fileUrl={m.fileUrl}
-                      fileName={m.fileName}
-                      session={session}
-                    />
-                  )}
-                  {m.text && <div className="msg-text">{m.text}</div>}
                   <time className="msg-time">
                     {new Date(m.time).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
                   </time>
+                  {!isDeleted && Array.isArray(m.reactions) && m.reactions.length > 0 && (
+                    <div className="message-reactions" aria-label="Message reactions">
+                      {m.reactions.map((reaction) => (
+                        <button
+                          key={reaction.emoji}
+                          type="button"
+                          className={`message-reaction ${
+                            reaction.users?.includes(session.mobile) ? 'selected' : ''
+                          }`}
+                          aria-label={`${reaction.emoji} reaction, ${reaction.users?.length || 0}`}
+                          aria-pressed={Boolean(reaction.users?.includes(session.mobile))}
+                          onClick={() => handleReact(messageId, reaction.emoji)}
+                        >
+                          <span>{reaction.emoji}</span>
+                          <span>{reaction.users?.length || 0}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="message-actions">
+                    {chat.canPost && (
+                      <button
+                        type="button"
+                        title="Reply to message"
+                        aria-label="Reply to message"
+                        onClick={() => {
+                          setReplyTo({
+                            id: messageId,
+                            name: m.name,
+                            text: isDeleted ? '' : m.text,
+                            fileName: isDeleted ? '' : m.fileName,
+                            deleted: isDeleted,
+                          });
+                          textAreaRef.current?.focus();
+                        }}
+                      >
+                        <Reply size={13} />
+                        <span>Reply</span>
+                      </button>
+                    )}
+                    {!isDeleted && (
+                      <div className="message-emoji-control">
+                        <button
+                          type="button"
+                          title="React to message"
+                          aria-label="React to message"
+                          aria-expanded={messageEmojiPickerId === messageId}
+                          onClick={() =>
+                            setMessageEmojiPickerId((current) =>
+                              current === messageId ? null : messageId
+                            )
+                          }
+                        >
+                          <Smile size={13} />
+                          <span>React</span>
+                        </button>
+                        {messageEmojiPickerId === messageId && (
+                          <div className="message-emoji-picker" aria-label="Choose a reaction">
+                            {MESSAGE_EMOJIS.map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                aria-label={`React ${emoji}`}
+                                onClick={() => handleReact(messageId, emoji)}
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {!isDeleted && canDelete && (
+                      <button
+                        type="button"
+                        title="Delete message"
+                        aria-label="Delete message"
+                        onClick={() => handleDelete(messageId)}
+                      >
+                        <Trash2 size={13} />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </React.Fragment>
             );
@@ -509,6 +669,8 @@ export default function ChatWindow({
         </div>
       )}
 
+      {messageActionError && <div className="message-action-error">{messageActionError}</div>}
+
       {!chat.canPost ? (
         <div className="readonly-bar">
           <Eye size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
@@ -516,6 +678,28 @@ export default function ChatWindow({
         </div>
       ) : (
         <>
+          {replyTo && (
+            <div className="reply-composer">
+              <div>
+                <b>Replying to {replyTo.name || 'message'}</b>
+                <span>
+                  {replyTo.deleted
+                    ? 'This message was deleted'
+                    : replyTo.text || replyTo.fileName || 'Attachment'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="small-btn"
+                title="Cancel reply"
+                aria-label="Cancel reply"
+                onClick={() => setReplyTo(null)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {isRecording && (
             <div className="recording-bar">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -645,6 +829,32 @@ export default function ChatWindow({
             >
               <Paperclip size={18} />
             </button>
+            <div className="composer-emoji-control">
+              <button
+                type="button"
+                className="round-btn purple"
+                title="Add emoji"
+                aria-label="Add emoji"
+                aria-expanded={showComposerEmojis}
+                onClick={() => setShowComposerEmojis((visible) => !visible)}
+              >
+                <Smile size={18} />
+              </button>
+              {showComposerEmojis && (
+                <div className="composer-emoji-picker" aria-label="Choose an emoji">
+                  {MESSAGE_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={`Insert ${emoji}`}
+                      onClick={() => insertEmoji(emoji)}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className={`round-btn ${isRecording ? '' : 'purple'}`}
@@ -655,6 +865,7 @@ export default function ChatWindow({
               {isRecording ? <Square size={16} /> : <Mic size={18} />}
             </button>
             <textarea
+              ref={textAreaRef}
               rows={1}
               placeholder={
                 stagedFile

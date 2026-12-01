@@ -684,6 +684,140 @@ select {
   margin-top: 4px;
 }
 
+.msg-reply-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 7px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--p);
+  border-radius: 4px;
+  background: rgba(107, 33, 79, 0.08);
+  font-size: 11px;
+}
+
+.msg-reply-quote b,
+.msg-reply-quote span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-deleted {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 13px;
+}
+
+.message-actions,
+.message-reactions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.message-actions button,
+.message-reaction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 3px 6px;
+  border: 1px solid rgba(107, 33, 79, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.message-actions button:hover,
+.message-reaction:hover,
+.message-reaction.selected {
+  background: var(--p2);
+  color: var(--p);
+}
+
+.message-emoji-control,
+.composer-emoji-control {
+  position: relative;
+}
+
+.message-emoji-picker,
+.composer-emoji-picker {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(32px, 1fr));
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow-md);
+}
+
+.message-emoji-picker {
+  right: 0;
+  top: calc(100% + 4px);
+}
+
+.composer-emoji-picker {
+  right: 0;
+  bottom: calc(100% + 8px);
+}
+
+.message-emoji-picker button,
+.composer-emoji-picker button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 19px;
+}
+
+.message-emoji-picker button:hover,
+.composer-emoji-picker button:hover {
+  background: var(--p2);
+}
+
+.reply-composer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: #fff;
+  border-top: 1px solid var(--border);
+  border-left: 3px solid var(--p);
+}
+
+.reply-composer > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.reply-composer span {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-action-error {
+  padding: 6px 12px;
+  background: #fff1f2;
+  color: #b00020;
+  font-size: 12px;
+}
+
 .msg-img {
   max-width: 280px;
   width: 100%;
@@ -880,6 +1014,7 @@ select {
 }
 
 .composer-bar {
+  position: relative;
   display: flex;
   gap: 8px;
   padding: 10px 12px;

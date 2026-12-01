@@ -265,8 +265,18 @@ function ChatAppShell() {
     loadMessages(chatObj.chat);
   };
 
-  const handleSendMessage = async (chatId, text, file) => {
-    await apiCall({ a: 'send', chat: chatId, text, file }, session);
+  const handleSendMessage = async (chatId, text, file, replyTo) => {
+    await apiCall({ a: 'send', chat: chatId, text, file, replyTo }, session);
+    await Promise.all([loadMessages(chatId), loadList()]);
+  };
+
+  const handleReactMessage = async (chatId, messageId, emoji) => {
+    await apiCall({ a: 'reactMessage', chat: chatId, messageId, emoji }, session);
+    await loadMessages(chatId);
+  };
+
+  const handleDeleteMessage = async (chatId, messageId) => {
+    await apiCall({ a: 'deleteMessage', chat: chatId, messageId }, session);
     await Promise.all([loadMessages(chatId), loadList()]);
   };
 
@@ -329,6 +339,8 @@ function ChatAppShell() {
         }}
         onSendMessage={handleSendMessage}
         onRefreshMsgs={() => activeChat && loadMessages(activeChat.chat)}
+        onReactMessage={handleReactMessage}
+        onDeleteMessage={handleDeleteMessage}
       />
       {showAdmin && <AdminModal onClose={() => setShowAdmin(false)} />}
     </div>
