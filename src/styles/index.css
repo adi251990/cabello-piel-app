@@ -482,6 +482,12 @@ select {
   outline: none;
 }
 
+.chat-row-action.danger:hover,
+.chat-row-action.danger:focus-visible {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .chat-row:hover {
   background: #f6faf7;
 }

@@ -440,8 +440,40 @@ function ChatAppShell() {
   };
 
   const handleArchiveChat = async (chatId, archived) => {
-    await apiCall({ a: 'archiveChat', chat: chatId, archived }, session);
-    await loadList();
+    try {
+      await apiCall({ a: 'archiveChat', chat: chatId, archived }, session);
+      if (!isLiveFirestoreEnabled()) {
+        await loadList();
+      }
+    } catch (err) {
+      alert(err.message || 'Could not update archive status.');
+    }
+  };
+
+  const handleDeleteArchivedChat = async (chatId, title = '') => {
+    if (
+      !window.confirm(
+        `Permanently delete archived chat${title ? ` with ${title}` : ''}? This will remove all messages and files from the database and cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiCall({ a: 'deleteArchivedChat', chat: chatId }, session);
+      if (activeChatIdRef.current === chatId) {
+        activeChatIdRef.current = null;
+        setActiveChatId(null);
+        setActiveChatFallback(null);
+        setMessages([]);
+        setTypingUsers([]);
+        setHasMore(false);
+      }
+      if (!isLiveFirestoreEnabled()) {
+        await loadList();
+      }
+    } catch (err) {
+      alert(err.message || 'Could not delete archived chat.');
+    }
   };
 
   const handleToggleAvailability = async () => {
@@ -477,6 +509,7 @@ function ChatAppShell() {
         onToggleSound={toggleSound}
         onToggleAvailability={handleToggleAvailability}
         onArchiveChat={handleArchiveChat}
+        onDeleteArchivedChat={handleDeleteArchivedChat}
       />
       <div
         className="sidebar-resizer"

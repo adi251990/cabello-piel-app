@@ -10,6 +10,7 @@ import {
   BellOff,
   Archive,
   ArchiveRestore,
+  Trash2,
 } from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -31,6 +32,7 @@ export default function Sidebar({
   onToggleSound,
   onToggleAvailability,
   onArchiveChat,
+  onDeleteArchivedChat,
 }) {
   const { session, logout } = useAuth();
   const { settings } = useSettings();
@@ -238,18 +240,34 @@ export default function Sidebar({
                   </div>
                 </div>
                 {onArchiveChat && isDoctor && c.chat.split('|')[1] === 'doctor' && (
-                  <button
-                    type="button"
-                    className="chat-row-action"
-                    aria-label={`${c.archived ? 'Restore' : 'Archive'} chat for ${title}`}
-                    title={c.archived ? 'Restore chat to patient list' : 'Archive chat'}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onArchiveChat(c.chat, !c.archived);
-                    }}
-                  >
-                    {c.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="chat-row-action"
+                      aria-label={`${c.archived ? 'Restore' : 'Archive'} chat for ${title}`}
+                      title={c.archived ? 'Restore chat to patient list' : 'Archive chat'}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onArchiveChat(c.chat, !c.archived);
+                      }}
+                    >
+                      {c.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                    </button>
+                    {c.archived && onDeleteArchivedChat && (
+                      <button
+                        type="button"
+                        className="chat-row-action danger"
+                        aria-label={`Delete archived chat permanently for ${title}`}
+                        title="Delete archived chat permanently"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onDeleteArchivedChat(c.chat, title);
+                        }}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             );

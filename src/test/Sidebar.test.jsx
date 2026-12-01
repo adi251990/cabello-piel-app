@@ -163,4 +163,35 @@ describe('Sidebar', () => {
     await user.click(screen.getByRole('button', { name: /Restore chat for Meera Shah/i }));
     expect(onArchiveChat).toHaveBeenCalledWith('9123456789|doctor', false);
   });
+
+  it('calls onDeleteArchivedChat when Doctor clicks permanent delete on an archived chat', async () => {
+    const user = userEvent.setup();
+    const onArchiveChat = vi.fn();
+    const onDeleteArchivedChat = vi.fn();
+    renderSidebar({
+      onArchiveChat,
+      onDeleteArchivedChat,
+      chats: [
+        {
+          chat: '9123456789|doctor',
+          name: 'Meera Shah',
+          canPost: true,
+          text: 'Archived patient chat',
+          time: new Date().toISOString(),
+          unreadCount: 0,
+          peerAvailable: true,
+          archived: true,
+        },
+      ],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Archived' }));
+    await user.click(
+      screen.getByRole('button', { name: /Delete archived chat permanently for Meera Shah/i })
+    );
+    expect(onDeleteArchivedChat).toHaveBeenCalledWith(
+      '9123456789|doctor',
+      'Meera Shah (9123456789) ↔ Doctor'
+    );
+  });
 });

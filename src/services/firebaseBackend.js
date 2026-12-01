@@ -5,6 +5,7 @@ import {
   getDocs,
   setDoc,
   addDoc,
+  deleteDoc,
   query,
   where,
   orderBy,
@@ -506,6 +507,23 @@ function canUserPostInChat(chatId, user) {
     }
 
     await addDoc(collection(db, 'messages'), msgPayload);
+    const [patientMobile, channel] = String(payload.chat || '').split('|');
+    const unarchivePromise =
+      user.role === 'patient' && channel === 'doctor' && user.mobile === patientMobile
+        ? getDocs(query(collection(db, 'users'), where('role', '==', 'doctor')))
+            .then((snap) =>
+              Promise.all(
+                snap.docs.map((d) =>
+                  setDoc(
+                    doc(db, 'users', d.id),
+                    { archivedChats: { [payload.chat]: null } },
+                    { merge: true }
+                  ).catch(() => {})
+                )
+              )
+            )
+            .catch(() => {})
+        : Promise.resolve();
     Promise.all([
       setDoc(
         doc(db, 'readReceipts', user.mobile),
@@ -517,6 +535,7 @@ function canUserPostInChat(chatId, user) {
         { users: { [user.mobile]: null } },
         { merge: true }
       ).catch(() => {}),
+      unarchivePromise,
     ]);
     return { ok: true };
   }
@@ -589,6 +608,42 @@ function canUserPostInChat(chatId, user) {
       { merge: true }
     );
     return { ok: true, archived: Boolean(payload.archived) };
+  }
+
+  if (action === 'deleteArchivedChat') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    const [patientMobile, channel] = String(payload.chat || '').split('|');
+    if (channel !== 'doctor' || !patientMobile || patientMobile.length !== 10) {
+      throw new Error('Only a patient’s Doctor conversation can be permanently deleted.');
+    }
+    if (!user.archivedChats?.[payload.chat]) {
+      throw new Error('Archive this conversation first before deleting it permanently.');
+    }
+    const msgsSnap = await getDocs(
+      query(collection(db, 'messages'), where('chat', '==', payload.chat))
+    );
+    const fileIds = Array.from(
+      new Set(msgsSnap.docs.map((d) => d.data()?.fileId).filter(Boolean))
+    );
+    await Promise.all(
+      fileIds.map(async (fid) => {
+        const chunksSnap = await getDocs(collection(db, 'files', fid, 'chunks')).catch(() => null);
+        if (chunksSnap) {
+          await Promise.all(chunksSnap.docs.map((c) => deleteDoc(c.ref).catch(() => {})));
+        }
+        await deleteDoc(doc(db, 'files', fid)).catch(() => {});
+      })
+    );
+    await Promise.all(msgsSnap.docs.map((d) => deleteDoc(d.ref)));
+    await Promise.all([
+      deleteDoc(doc(db, 'typing', typingDocId(payload.chat))).catch(() => {}),
+      setDoc(
+        doc(db, 'users', user.mobile),
+        { archivedChats: { [payload.chat]: null } },
+        { merge: true }
+      ),
+    ]);
+    return { ok: true, deletedMessages: msgsSnap.size, deletedFiles: fileIds.length };
   }
 
   if (action === 'file') {
