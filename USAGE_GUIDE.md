@@ -46,9 +46,9 @@ The app uses a WhatsApp/JioChat-style 10-digit mobile number and 4–6 digit PIN
    - Tap **Skin / Hair Photo** (or the paperclip icon / drag-and-drop an image into the chat).
    - Images are automatically resized (up to 1400px JPEG) and previewed in a staging bar so you can add a note before sending.
    - Tap any sent photo in the chat to open a full-screen lightbox view.
-4. **Send Lab Test Reports (PDF):**
+4. **Send & Download Lab Test Reports (PDF):**
    - Tap **Lab Report (PDF)** (or the paperclip icon) to attach a PDF up to **8 MB**.
-   - Recipients can click the PDF card to open or download the report.
+   - Any recipient (Doctor, Patient, Clinic Staff, or Clinic Pharmacy) can click the PDF filename to view it in a new tab or tap the green **Download** button to save the `.pdf` file directly to their device.
 5. **Schedule an Appointment by Message:**
    - Tap **Schedule Appointment** above the message box.
    - Select **Consultation Type** (Hair Consultation, Skin Consultation, Laser Treatment, Follow-up Visit, or Lab Report Review), **Preferred Date**, **Preferred Time Slot**, and optional notes.
