@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 
@@ -61,6 +61,13 @@ describe('App Integration', () => {
     await waitFor(() => {
       expect(screen.getByText(/Kavya Nair \(9876543210\) ↔ Doctor/)).toBeInTheDocument();
     });
+
+    const sidebarResizer = screen.getByRole('separator', { name: /Resize chat sidebar/i });
+    const initialSidebarWidth = Number(sidebarResizer.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(sidebarResizer, { key: 'ArrowRight' });
+    expect(Number(sidebarResizer.getAttribute('aria-valuenow'))).toBeGreaterThan(
+      initialSidebarWidth
+    );
 
     await user.click(screen.getByText(/Kavya Nair \(9876543210\) ↔ Doctor/));
 

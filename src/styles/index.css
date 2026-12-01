@@ -238,8 +238,48 @@ select {
 .app-shell {
   display: grid;
   height: 100%;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: minmax(0, var(--sidebar-width, 340px)) 10px minmax(0, 1fr);
   overflow: hidden;
+}
+
+.sidebar-resizer {
+  position: relative;
+  z-index: 3;
+  cursor: col-resize;
+  touch-action: none;
+  background: #fff;
+  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+.sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 36px;
+  border-right: 1px solid var(--muted);
+  border-left: 1px solid var(--muted);
+  opacity: 0.45;
+  transform: translate(-50%, -50%);
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer:focus-visible {
+  background: var(--g2);
+  outline: none;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after {
+  opacity: 1;
+}
+
+.app-shell.resizing-sidebar,
+.app-shell.resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 /* Sidebar */
@@ -274,6 +314,14 @@ select {
   flex: 1;
 }
 
+.sidebar-user-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  margin-top: 2px;
+}
+
 .sidebar-user b {
   font-size: 14px;
   display: block;
@@ -286,6 +334,8 @@ select {
   opacity: 0.88;
   font-size: 11px;
   display: block;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .icon-btn {
@@ -766,12 +816,15 @@ select {
   color: #fff;
   border: 0;
   border-radius: 999px;
-  padding: 5px 9px;
+  min-height: 24px;
+  padding: 3px 8px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 1;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -1086,6 +1139,9 @@ select {
 @media (max-width: 760px) {
   .app-shell {
     grid-template-columns: 1fr;
+  }
+  .sidebar-resizer {
+    display: none;
   }
   .chat-main {
     display: none;

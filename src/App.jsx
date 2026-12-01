@@ -8,6 +8,12 @@ import ChatWindow from './components/ChatWindow';
 import AdminModal from './components/AdminModal';
 
 const PAGE_SIZE = 30;
+const SIDEBAR_MIN_WIDTH = 260;
+const SIDEBAR_MAX_WIDTH = 560;
+
+function getMaxSidebarWidth() {
+  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, window.innerWidth - 360));
+}
 
 function playNotificationChime() {
   try {
@@ -42,16 +48,76 @@ function ChatAppShell() {
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const savedWidth = Number(localStorage.getItem('cpchat_sidebar_width'));
+    return Number.isFinite(savedWidth)
+      ? Math.max(SIDEBAR_MIN_WIDTH, Math.min(getMaxSidebarWidth(), savedWidth))
+      : 340;
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(
     () => localStorage.getItem('cpchat_sound') !== 'off'
   );
 
   const prevUnreadTotalRef = useRef(0);
   const activeChatIdRef = useRef(null);
+  const resizeStartRef = useRef(null);
+  const sidebarWidthRef = useRef(sidebarWidth);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
   }, [activeChatId]);
+
+  const handleSidebarResize = useCallback((event) => {
+    const resizeStart = resizeStartRef.current;
+    if (!resizeStart) return;
+    const maxWidth = getMaxSidebarWidth();
+    const width = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(maxWidth, resizeStart.width + event.clientX - resizeStart.x)
+    );
+    sidebarWidthRef.current = width;
+    setSidebarWidth(width);
+  }, []);
+
+  const stopSidebarResize = useCallback(() => {
+    if (!resizeStartRef.current) return;
+    resizeStartRef.current = null;
+    setIsResizingSidebar(false);
+    localStorage.setItem('cpchat_sidebar_width', String(sidebarWidthRef.current));
+  }, []);
+
+  useEffect(() => {
+    if (!isResizingSidebar) return undefined;
+    window.addEventListener('pointermove', handleSidebarResize);
+    window.addEventListener('pointerup', stopSidebarResize);
+    window.addEventListener('pointercancel', stopSidebarResize);
+    return () => {
+      window.removeEventListener('pointermove', handleSidebarResize);
+      window.removeEventListener('pointerup', stopSidebarResize);
+      window.removeEventListener('pointercancel', stopSidebarResize);
+    };
+  }, [isResizingSidebar, handleSidebarResize, stopSidebarResize]);
+
+  const startSidebarResize = (event) => {
+    if (window.innerWidth <= 760) return;
+    event.preventDefault();
+    resizeStartRef.current = { x: event.clientX, width: sidebarWidth };
+    setIsResizingSidebar(true);
+  };
+
+  const resizeSidebarWithKeyboard = (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const direction = event.key === 'ArrowRight' ? 1 : -1;
+    const width = Math.max(
+      SIDEBAR_MIN_WIDTH,
+      Math.min(getMaxSidebarWidth(), sidebarWidth + direction * 20)
+    );
+    sidebarWidthRef.current = width;
+    setSidebarWidth(width);
+    localStorage.setItem('cpchat_sidebar_width', String(width));
+  };
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
@@ -221,7 +287,12 @@ function ChatAppShell() {
   }
 
   return (
-    <div className={`app-shell ${activeChat ? 'in-chat' : ''}`}>
+    <div
+      className={`app-shell ${activeChat ? 'in-chat' : ''} ${
+        isResizingSidebar ? 'resizing-sidebar' : ''
+      }`}
+      style={{ '--sidebar-width': `${sidebarWidth}px` }}
+    >
       <Sidebar
         chats={chats}
         team={team}
@@ -231,6 +302,18 @@ function ChatAppShell() {
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
         onToggleAvailability={handleToggleAvailability}
+      />
+      <div
+        className="sidebar-resizer"
+        role="separator"
+        aria-label="Resize chat sidebar"
+        aria-orientation="vertical"
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={getMaxSidebarWidth()}
+        aria-valuenow={sidebarWidth}
+        tabIndex={0}
+        onPointerDown={startSidebarResize}
+        onKeyDown={resizeSidebarWithKeyboard}
       />
       <ChatWindow
         chat={activeChat}

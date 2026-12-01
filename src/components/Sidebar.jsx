@@ -86,23 +86,25 @@ export default function Sidebar({
         <img src="./clinic-logo.jpg" alt="Cabello-Piel Clinic Logo" />
         <div className="sidebar-user">
           <b>{session.name}</b>
-          <small>{roleText}</small>
+          <div className="sidebar-user-meta">
+            <small>{roleText}</small>
+            {onToggleAvailability && (
+              <button
+                type="button"
+                className="avail-toggle"
+                onClick={onToggleAvailability}
+                title={
+                  isSelfAvailable
+                    ? 'Status: Available (click to mark Unavailable)'
+                    : 'Status: Unavailable (click to mark Available)'
+                }
+              >
+                <span className={`status-dot ${isSelfAvailable ? 'dot-online' : 'dot-offline'}`} />
+                <span>{isSelfAvailable ? 'Available' : 'Unavailable'}</span>
+              </button>
+            )}
+          </div>
         </div>
-        {onToggleAvailability && (
-          <button
-            type="button"
-            className="avail-toggle"
-            onClick={onToggleAvailability}
-            title={
-              isSelfAvailable
-                ? 'Status: Available (click to mark Unavailable)'
-                : 'Status: Unavailable (click to mark Available)'
-            }
-          >
-            <span className={`status-dot ${isSelfAvailable ? 'dot-online' : 'dot-offline'}`} />
-            <span>{isSelfAvailable ? 'Available' : 'Unavailable'}</span>
-          </button>
-        )}
         <button
           type="button"
           className="icon-btn"
