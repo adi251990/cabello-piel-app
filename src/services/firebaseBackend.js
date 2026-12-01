@@ -491,7 +491,13 @@ function canUserPostInChat(chatId, user) {
       time: nowIso,
     };
     if (payload.replyTo?.id) {
-      msgPayload.replyTo = payload.replyTo;
+      msgPayload.replyTo = {
+        id: payload.replyTo.id,
+        name: String(payload.replyTo.name || ''),
+        text: String(payload.replyTo.text || ''),
+        fileName: String(payload.replyTo.fileName || ''),
+        deleted: Boolean(payload.replyTo.deleted),
+      };
     }
 
     await Promise.all([

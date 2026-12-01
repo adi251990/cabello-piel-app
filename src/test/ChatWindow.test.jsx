@@ -96,7 +96,11 @@ describe('ChatWindow', () => {
         '9876543210|doctor',
         'I can help.',
         undefined,
-        { id: 'message-1' }
+        expect.objectContaining({
+          id: 'message-1',
+          name: 'Aarav Sharma',
+          text: 'I have a question.',
+        })
       );
     });
   });

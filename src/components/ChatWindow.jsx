@@ -413,7 +413,15 @@ export default function ChatWindow({
       ? { name: currentStagedFile.name, mime: currentStagedFile.mime, b64: currentStagedFile.b64 }
       : undefined;
     const previewUrl = currentStagedFile?.previewUrl || '';
-    const replyPayload = currentReplyTo ? { id: currentReplyTo.id } : null;
+    const replyPayload = currentReplyTo
+      ? {
+          id: currentReplyTo.id,
+          name: currentReplyTo.name || '',
+          text: currentReplyTo.text || '',
+          fileName: currentReplyTo.fileName || '',
+          deleted: Boolean(currentReplyTo.deleted),
+        }
+      : null;
 
     setText('');
     setStagedFile(null);
@@ -570,16 +578,26 @@ export default function ChatWindow({
                 {showDivider && <div className="date-divider">{dateLabel}</div>}
                 <div className={`msg-bubble ${isMe ? 'me' : ''}`}>
                   <span className="msg-sender">{senderLabel}</span>
-                  {m.replyTo && (
-                    <div className="msg-reply-quote">
-                      <b>{m.replyTo.name || 'Message'}</b>
-                      <span>
-                        {m.replyTo.deleted
-                          ? 'This message was deleted'
-                          : m.replyTo.text || m.replyTo.fileName || 'Attachment'}
-                      </span>
-                    </div>
-                  )}
+                  {m.replyTo && (() => {
+                    const fallbackOrig =
+                      !m.replyTo.name && !m.replyTo.text && !m.replyTo.fileName && m.replyTo.id
+                        ? messages.find((item) => item.id === m.replyTo.id)
+                        : null;
+                    const quoteName = m.replyTo.name || fallbackOrig?.name || 'Message';
+                    const quoteDeleted = Boolean(m.replyTo.deleted || fallbackOrig?.deletedAt);
+                    const quoteText =
+                      m.replyTo.text ||
+                      fallbackOrig?.text ||
+                      m.replyTo.fileName ||
+                      fallbackOrig?.fileName ||
+                      'Attachment';
+                    return (
+                      <div className="msg-reply-quote">
+                        <b>{quoteName}</b>
+                        <span>{quoteDeleted ? 'This message was deleted' : quoteText}</span>
+                      </div>
+                    );
+                  })()}
                   {isDeleted ? (
                     <div className="msg-deleted">This message was deleted</div>
                   ) : (
