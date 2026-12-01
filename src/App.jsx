@@ -47,6 +47,11 @@ function ChatAppShell() {
   );
 
   const prevUnreadTotalRef = useRef(0);
+  const activeChatIdRef = useRef(null);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
@@ -113,13 +118,16 @@ function ChatAppShell() {
       setLoadingMsgs(true);
       try {
         const res = await apiCall({ a: 'fetch', chat: chatId, limit: PAGE_SIZE }, session);
+        if (activeChatIdRef.current !== chatId) return;
         setMessages(res.msgs || []);
         setHasMore(Boolean(res.hasMore));
         markChatRead(chatId);
       } catch {
         // Ignore transient errors
       } finally {
-        setLoadingMsgs(false);
+        if (activeChatIdRef.current === chatId) {
+          setLoadingMsgs(false);
+        }
       }
     },
     [session, markChatRead]
@@ -127,13 +135,15 @@ function ChatAppShell() {
 
   const loadOlderMessages = useCallback(async () => {
     if (!session || !activeChatId || !messages.length || loadingOlder) return;
+    const chatId = activeChatId;
     setLoadingOlder(true);
     try {
       const oldestTime = messages[0].time;
       const res = await apiCall(
-        { a: 'fetch', chat: activeChatId, limit: PAGE_SIZE, before: oldestTime },
+        { a: 'fetch', chat: chatId, limit: PAGE_SIZE, before: oldestTime },
         session
       );
+      if (activeChatIdRef.current !== chatId) return;
       const older = res.msgs || [];
       setMessages((prev) => [...older, ...prev]);
       setHasMore(Boolean(res.hasMore));
@@ -181,6 +191,7 @@ function ChatAppShell() {
   }, [session, activeChatId, loadList, loadMessages, refreshSettings]);
 
   const handleSelectChat = (chatObj) => {
+    activeChatIdRef.current = chatObj.chat;
     setActiveChatId(chatObj.chat);
     setActiveChatFallback(chatObj);
     setMessages([]);

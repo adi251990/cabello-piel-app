@@ -19,6 +19,10 @@ export default function AdminModal({ onClose }) {
   const { session, updateSessionProfile } = useAuth();
   const { settings, applyThemeColors, saveSettings } = useSettings();
 
+  if (!session) {
+    return null;
+  }
+
   const isDoctor = session.role === 'doctor';
   const tabs = isDoctor
     ? ['share', 'status', 'info', 'theme', 'team', 'backup', 'account']
@@ -118,6 +122,7 @@ export default function AdminModal({ onClose }) {
       a.href = URL.createObjectURL(blob);
       a.download = `clinic-chat-backup-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       setFeedback('CSV backup downloaded.');
     } catch (err) {
       setFeedback(err.message);
@@ -166,8 +171,16 @@ export default function AdminModal({ onClose }) {
               <button
                 type="button"
                 className="btn"
-                onClick={() => {
-                  navigator.clipboard.writeText(shareUrl).then(() => setFeedback('Link copied.'));
+                onClick={async () => {
+                  try {
+                    if (!navigator.clipboard) {
+                      throw new Error('Clipboard access is not available.');
+                    }
+                    await navigator.clipboard.writeText(shareUrl);
+                    setFeedback('Link copied.');
+                  } catch (err) {
+                    setFeedback(err.message || 'Could not copy the link.');
+                  }
                 }}
               >
                 <Copy size={15} /> Copy link

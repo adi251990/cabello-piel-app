@@ -65,7 +65,7 @@ describe('High-Volume Load Test for Doctor View', () => {
 
     // 1. Measure Doctor list across 150+ chats and 2,509 messages
     const tListStart = performance.now();
-    const docList = await localApiCall({ a: 'list', mobile: doc.mobile });
+    const docList = await localApiCall({ a: 'list', ...doc });
     const tListMs = performance.now() - tListStart;
 
     expect(docList.chats.length).toBeGreaterThanOrEqual(153);
@@ -78,7 +78,7 @@ describe('High-Volume Load Test for Doctor View', () => {
     const tFetchStart = performance.now();
     const page1 = await localApiCall({
       a: 'fetch',
-      mobile: doc.mobile,
+      ...doc,
       chat: `${heavyPatient}|doctor`,
       limit: 30,
     });
@@ -91,7 +91,7 @@ describe('High-Volume Load Test for Doctor View', () => {
 
     const page2 = await localApiCall({
       a: 'fetch',
-      mobile: doc.mobile,
+      ...doc,
       chat: `${heavyPatient}|doctor`,
       limit: 30,
       before: page1.msgs[0].time,
@@ -100,13 +100,13 @@ describe('High-Volume Load Test for Doctor View', () => {
     expect(page2.hasMore).toBe(true);
 
     // 3. Verify markRead clears heavy thread unreadCount
-    await localApiCall({ a: 'markRead', mobile: doc.mobile, chat: `${heavyPatient}|doctor` });
-    const updatedList = await localApiCall({ a: 'list', mobile: doc.mobile });
+    await localApiCall({ a: 'markRead', ...doc, chat: `${heavyPatient}|doctor` });
+    const updatedList = await localApiCall({ a: 'list', ...doc });
     expect(updatedList.chats.find((c) => c.chat === `${heavyPatient}|doctor`).unreadCount).toBe(0);
 
     // 4. Measure CSV export across all 2,509 messages
     const tExpStart = performance.now();
-    const exported = await localApiCall({ a: 'export', mobile: doc.mobile });
+    const exported = await localApiCall({ a: 'export', ...doc });
     const tExpMs = performance.now() - tExpStart;
     expect(exported.messages.length).toBe(2509);
     expect(tExpMs).toBeLessThan(500);

@@ -34,6 +34,10 @@ export default function Sidebar({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
 
+  if (!session) {
+    return null;
+  }
+
   const isDoctor = session?.role === 'doctor';
   const isPatient = session?.role === 'patient';
 

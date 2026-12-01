@@ -7,13 +7,42 @@ import { SettingsProvider } from '../context/SettingsContext';
 import AdminModal from '../components/AdminModal';
 
 function renderAdmin(role = 'doctor') {
+  const mobile = role === 'doctor' ? '9999999999' : '9876543210';
+  const name = role === 'doctor' ? 'Dr. Prashant Innarkar' : 'Aarav Sharma';
+  localStorage.setItem(
+    'cpchat_local_db_v1',
+    JSON.stringify({
+      users: {
+        '9999999999': {
+          mobile: '9999999999',
+          pin: '1234',
+          name: 'Dr. Prashant Innarkar',
+          role: 'doctor',
+          registered: true,
+          available: true,
+        },
+        '9876543210': {
+          mobile: '9876543210',
+          pin: '1234',
+          name: 'Aarav Sharma',
+          role: 'patient',
+          registered: true,
+          available: true,
+        },
+      },
+      messages: [],
+      readReceipts: {},
+      settings: { g: '#0e6232', p: '#6b214f', status: '', statusTo: 'all', info: '' },
+    })
+  );
   sessionStorage.setItem(
     'cpchat',
     JSON.stringify({
-      mobile: role === 'doctor' ? '9999999999' : '9876543210',
-      name: role === 'doctor' ? 'Dr. Prashant Innarkar' : 'Aarav Sharma',
+      mobile,
+      name,
       role,
-      token: 't',
+      available: true,
+      token: `local-${mobile}`,
     })
   );
 

@@ -248,6 +248,9 @@ export async function localApiCall(payload) {
   if (!user) {
     throw new Error('Session expired. Please log in again.');
   }
+  if (payload.token !== `local-${payload.mobile}`) {
+    throw new Error('Session expired. Please log in again.');
+  }
 
   if (action === 'list') {
     return buildUserChats(db, user);
@@ -260,6 +263,10 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'markRead') {
+    const { chats } = buildUserChats(db, user);
+    if (!chats.some((c) => c.chat === payload.chat)) {
+      throw new Error('Access denied: you are not a participant in this conversation.');
+    }
     if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
     db.readReceipts[user.mobile][payload.chat] = new Date().toISOString();
     saveDb(db);
@@ -331,6 +338,14 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'file') {
+    const { chats } = buildUserChats(db, user);
+    const authorizedChatIds = new Set(chats.map((c) => c.chat));
+    const message = db.messages.find(
+      (m) => m.fileId === payload.id && authorizedChatIds.has(m.chat)
+    );
+    if (!message) {
+      throw new Error('Access denied: you cannot access this file.');
+    }
     const cached = await getCachedFile(payload.id);
     if (!cached) throw new Error('File not found in offline cache.');
     return {
@@ -370,6 +385,9 @@ export async function localApiCall(payload) {
     if (m.length !== 10) throw new Error('Enter a valid 10-digit mobile number.');
     if (m === user.mobile) {
       throw new Error('You cannot change your own Doctor role.');
+    }
+    if (!['staff', 'pharmacy', 'patient'].includes(payload.role)) {
+      throw new Error('Invalid team role.');
     }
     if (payload.role === 'patient') {
       if (db.users[m]) db.users[m].role = 'patient';
@@ -417,6 +435,7 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'export') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
     return {
       messages: db.messages.map((m) => ({
         time: m.time,
@@ -431,13 +450,24 @@ export async function localApiCall(payload) {
   }
 
   if (action === 'backup') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
     const folder = `Cabello-Piel-Backup-${new Date().toISOString().slice(0, 10)}`;
     const fileCount = await countCachedFiles();
-    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const redactedDb = {
+      ...db,
+      users: Object.fromEntries(
+        Object.entries(db.users).map(([mobile, account]) => [
+          mobile,
+          { ...account, pin: '' },
+        ])
+      ),
+    };
+    const blob = new Blob([JSON.stringify(redactedDb, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${folder}.json`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return {
       messages: db.messages.length,
       files: fileCount,

@@ -25,6 +25,7 @@ export default function AppointmentComposerModal({ onClose, onSendAppointment })
   const [slot, setSlot] = useState(SLOTS[0]);
   const [notes, setNotes] = useState('');
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
 
   const formattedMessage = [
     '📅 APPOINTMENT REQUEST',
@@ -39,9 +40,12 @@ export default function AppointmentComposerModal({ onClose, onSendAppointment })
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSending(true);
+    setError('');
     try {
       await onSendAppointment(formattedMessage);
       onClose();
+    } catch (err) {
+      setError(err.message || 'Could not send the appointment request.');
     } finally {
       setSending(false);
     }
@@ -113,6 +117,7 @@ export default function AppointmentComposerModal({ onClose, onSendAppointment })
           >
             {formattedMessage}
           </div>
+          {error && <div className="err-msg">{error}</div>}
 
           <button
             type="submit"

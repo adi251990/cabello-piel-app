@@ -134,6 +134,7 @@ function DrivePdfLink({ fileId, fileUrl, fileName, session }) {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       alert(err.message || 'Could not download PDF report.');
     } finally {

@@ -7,9 +7,33 @@ import { SettingsProvider } from '../context/SettingsContext';
 import Sidebar from '../components/Sidebar';
 
 function renderSidebar(props = {}) {
+  localStorage.setItem(
+    'cpchat_local_db_v1',
+    JSON.stringify({
+      users: {
+        '9999999999': {
+          mobile: '9999999999',
+          pin: '1234',
+          name: 'Dr. Prashant Innarkar',
+          role: 'doctor',
+          registered: true,
+          available: true,
+        },
+      },
+      messages: [],
+      readReceipts: {},
+      settings: { g: '#0e6232', p: '#6b214f', status: '', statusTo: 'all', info: '' },
+    })
+  );
   sessionStorage.setItem(
     'cpchat',
-    JSON.stringify({ mobile: '9999999999', name: 'Dr. Prashant Innarkar', role: 'doctor', token: 't' })
+    JSON.stringify({
+      mobile: '9999999999',
+      name: 'Dr. Prashant Innarkar',
+      role: 'doctor',
+      available: true,
+      token: 'local-9999999999',
+    })
   );
 
   const chats = [
