@@ -15,6 +15,7 @@ import { getFirebaseDb } from './firebaseConfig';
 import { putCachedFile, getCachedFile } from './fileCacheDb';
 
 const CHUNK_SIZE = 650000; // < 1 MiB Firestore document limit (100% free Spark plan)
+const MESSAGE_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 function typingDocId(chatId) {
   return String(chatId || '').replace(/\|/g, '__');
@@ -172,6 +173,7 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
   const patients = Object.values(usersMap).filter((u) => u.role === 'patient');
   const userReads = allReceipts?.[user.mobile] || {};
   const userDelivered = userReads.delivered || {};
+  const archivedChats = user.archivedChats || {};
 
   const chatMap = new Map();
   const ensureChat = (chatId, canPost, name = '') => {
@@ -193,6 +195,7 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
         peerDeliveredAt,
         peerReadAt,
         peerAvailable: isPeerAvailable(usersMap, chatId, user),
+        archived: Boolean(archivedChats[chatId]),
       });
     }
   };
@@ -234,7 +237,9 @@ function buildUserChats(usersMap, messagesList, allReceipts, user) {
     if (chatMap.has(m.chat)) {
       const entry = chatMap.get(m.chat);
       if (!entry.time || m.time >= entry.time) {
-        entry.text = m.text || (m.fileName ? `📎 ${m.fileName}` : '');
+        entry.text = m.deletedAt
+          ? 'This message was deleted'
+          : m.text || (m.fileName ? `📎 ${m.fileName}` : '');
         entry.time = m.time;
       }
       const lastRead = userReads[m.chat] || '';
@@ -514,6 +519,76 @@ function canUserPostInChat(chatId, user) {
       ).catch(() => {}),
     ]);
     return { ok: true };
+  }
+
+  if (action === 'reactMessage') {
+    if (!MESSAGE_REACTIONS.includes(payload.emoji)) {
+      throw new Error('Unsupported reaction.');
+    }
+    const { allowed } = canUserPostInChat(payload.chat, user);
+    if (!allowed) {
+      throw new Error('Access denied: you are not a participant in this conversation.');
+    }
+    const msgRef = doc(db, 'messages', String(payload.messageId || ''));
+    const msgSnap = await getDoc(msgRef);
+    if (!msgSnap.exists() || msgSnap.data().chat !== payload.chat || msgSnap.data().deletedAt) {
+      throw new Error('Message not found or already deleted.');
+    }
+    const existing = msgSnap.data();
+    const reactions = Array.isArray(existing.reactions)
+      ? existing.reactions.map((item) => ({
+          emoji: item.emoji,
+          users: Array.isArray(item.users) ? [...item.users] : [],
+        }))
+      : [];
+    let reaction = reactions.find((item) => item.emoji === payload.emoji);
+    if (!reaction) {
+      reaction = { emoji: payload.emoji, users: [] };
+      reactions.push(reaction);
+    }
+    if (reaction.users.includes(user.mobile)) {
+      reaction.users = reaction.users.filter((mobile) => mobile !== user.mobile);
+    } else {
+      reaction.users.push(user.mobile);
+    }
+    const cleaned = reactions.filter((item) => item.users.length > 0);
+    await setDoc(msgRef, { reactions: cleaned }, { merge: true });
+    return { reactions: cleaned };
+  }
+
+  if (action === 'deleteMessage') {
+    const { allowed } = canUserPostInChat(payload.chat, user);
+    if (!allowed) {
+      throw new Error('Access denied: you are not a participant in this conversation.');
+    }
+    const msgRef = doc(db, 'messages', String(payload.messageId || ''));
+    const msgSnap = await getDoc(msgRef);
+    if (!msgSnap.exists() || msgSnap.data().chat !== payload.chat) {
+      throw new Error('Message not found.');
+    }
+    const msg = msgSnap.data();
+    if (msg.deletedAt) return { ok: true };
+    if (msg.from !== user.mobile && user.role !== 'doctor') {
+      throw new Error('You can delete only your own messages.');
+    }
+    const deletedAt = new Date().toISOString();
+    await setDoc(msgRef, { deletedAt, deletedBy: user.mobile }, { merge: true });
+    return { ok: true, deletedAt };
+  }
+
+  if (action === 'archiveChat') {
+    if (user.role !== 'doctor') throw new Error('Doctor access only.');
+    const [patientMobile, channel] = String(payload.chat || '').split('|');
+    if (channel !== 'doctor' || !patientMobile || patientMobile.length !== 10) {
+      throw new Error('Only a patient’s Doctor conversation can be archived.');
+    }
+    const archivedAt = payload.archived ? new Date().toISOString() : null;
+    await setDoc(
+      doc(db, 'users', user.mobile),
+      { archivedChats: { [payload.chat]: archivedAt } },
+      { merge: true }
+    );
+    return { ok: true, archived: Boolean(payload.archived) };
   }
 
   if (action === 'file') {
