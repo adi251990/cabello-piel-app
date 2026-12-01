@@ -129,15 +129,55 @@ function isPeerAvailable(usersMap, chatId, viewer) {
   return true;
 }
 
-function buildUserChats(usersMap, messagesList, userReads, user) {
+function getPeerReceiptTimes(chatId, selfMobile, allReceipts, usersMap) {
+  const [left, right] = String(chatId || '').split('|');
+  const peerMobiles = [];
+  if (left && left.length === 10 && left !== selfMobile) {
+    peerMobiles.push(left);
+  } else if (right === 'doctor') {
+    const docUser = Object.values(usersMap).find((u) => u.role === 'doctor');
+    if (docUser && docUser.mobile !== selfMobile) peerMobiles.push(docUser.mobile);
+  } else if (right && right.includes(':')) {
+    const m = right.split(':')[1];
+    if (m && m !== selfMobile) peerMobiles.push(m);
+  } else if (right === 'staff' || right === 'pharmacy') {
+    Object.values(usersMap)
+      .filter((u) => u.role === right && u.mobile !== selfMobile)
+      .forEach((u) => peerMobiles.push(u.mobile));
+  }
+
+  let peerReadAt = '';
+  let peerDeliveredAt = '';
+  peerMobiles.forEach((pm) => {
+    const rec = allReceipts?.[pm] || {};
+    const r = rec[chatId] || '';
+    const d = rec.delivered?.[chatId] || '';
+    if (r && (!peerReadAt || r > peerReadAt)) peerReadAt = r;
+    if (d && (!peerDeliveredAt || d > peerDeliveredAt)) peerDeliveredAt = d;
+  });
+  if (peerReadAt && (!peerDeliveredAt || peerReadAt > peerDeliveredAt)) {
+    peerDeliveredAt = peerReadAt;
+  }
+  return { peerDeliveredAt, peerReadAt };
+}
+
+function buildUserChats(usersMap, messagesList, allReceipts, user) {
   const team = getTeamMap(usersMap);
   const staffList = Object.values(team).filter((t) => t.role === 'staff');
   const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
   const patients = Object.values(usersMap).filter((u) => u.role === 'patient');
+  const userReads = allReceipts?.[user.mobile] || {};
+  const userDelivered = userReads.delivered || {};
 
   const chatMap = new Map();
   const ensureChat = (chatId, canPost, name = '') => {
     if (!chatMap.has(chatId)) {
+      const { peerDeliveredAt, peerReadAt } = getPeerReceiptTimes(
+        chatId,
+        user.mobile,
+        allReceipts,
+        usersMap
+      );
       chatMap.set(chatId, {
         chat: chatId,
         canPost,
@@ -145,6 +185,9 @@ function buildUserChats(usersMap, messagesList, userReads, user) {
         text: '',
         time: '',
         unreadCount: 0,
+        myDeliveredAt: userDelivered[chatId] || userReads[chatId] || '',
+        peerDeliveredAt,
+        peerReadAt,
         peerAvailable: isPeerAvailable(usersMap, chatId, user),
       });
     }
@@ -284,11 +327,14 @@ export async function firebaseApiCall(payload) {
     const [usersMap, msgsSnap, readsSnap] = await Promise.all([
       fetchUsersMap(db),
       getDocs(query(collection(db, 'messages'), orderBy('time', 'asc'))),
-      getDoc(doc(db, 'readReceipts', user.mobile)),
+      getDocs(collection(db, 'readReceipts')),
     ]);
     const msgs = msgsSnap.docs.map((d) => d.data());
-    const userReads = readsSnap.exists() ? readsSnap.data() : {};
-    return buildUserChats(usersMap, msgs, userReads, user);
+    const allReceipts = {};
+    readsSnap.forEach((d) => {
+      allReceipts[d.id] = d.data();
+    });
+    return buildUserChats(usersMap, msgs, allReceipts, user);
   }
 
   if (action === 'availability') {
@@ -297,10 +343,20 @@ export async function firebaseApiCall(payload) {
     return { available: nextAvail };
   }
 
+  if (action === 'markDelivered') {
+    const deliveredMap = payload.deliveredMap || {};
+    const entries = Object.entries(deliveredMap).filter(([k, v]) => k && v);
+    if (!entries.length) return { ok: true };
+    const delivered = Object.fromEntries(entries);
+    await setDoc(doc(db, 'readReceipts', user.mobile), { delivered }, { merge: true });
+    return { ok: true };
+  }
+
   if (action === 'markRead') {
+    const nowIso = new Date().toISOString();
     await setDoc(
       doc(db, 'readReceipts', user.mobile),
-      { [payload.chat]: new Date().toISOString() },
+      { [payload.chat]: nowIso, delivered: { [payload.chat]: nowIso } },
       { merge: true }
     );
     return { ok: true };
@@ -593,14 +649,14 @@ export function subscribeFirebaseChats(session, onUpdate) {
   const db = getFirebaseDb();
   let usersMap = {};
   let messagesList = [];
-  let userReads = {};
+  let allReceipts = {};
   let readyUsers = false;
 
   const emit = () => {
     if (!readyUsers) return;
     const me = usersMap[session.mobile];
     if (!me) return;
-    onUpdate(buildUserChats(usersMap, messagesList, userReads, me));
+    onUpdate(buildUserChats(usersMap, messagesList, allReceipts, me));
   };
 
   const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
@@ -617,8 +673,11 @@ export function subscribeFirebaseChats(session, onUpdate) {
     emit();
   });
 
-  const unsubReads = onSnapshot(doc(db, 'readReceipts', session.mobile), (snap) => {
-    userReads = snap.exists() ? snap.data() : {};
+  const unsubReads = onSnapshot(collection(db, 'readReceipts'), (snap) => {
+    allReceipts = {};
+    snap.forEach((d) => {
+      allReceipts[d.id] = d.data();
+    });
     emit();
   });
 

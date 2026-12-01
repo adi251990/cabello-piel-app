@@ -698,11 +698,27 @@ select {
 }
 
 .msg-time {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   font-size: 10px;
   color: #6f666c;
   text-align: right;
   margin-top: 4px;
+}
+
+.msg-tick {
+  flex-shrink: 0;
+}
+
+.msg-tick.tick-sent,
+.msg-tick.tick-delivered {
+  color: #7c7279;
+}
+
+.msg-tick.tick-read {
+  color: #0284c7;
 }
 
 .typing-indicator {

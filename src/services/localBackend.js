@@ -131,18 +131,52 @@ function isPeerAvailable(db, chatId, viewer) {
   return true;
 }
 
+function getPeerReceiptTimes(db, chatId, selfMobile) {
+  const [left, right] = String(chatId || '').split('|');
+  const peerMobiles = [];
+  if (left && left.length === 10 && left !== selfMobile) {
+    peerMobiles.push(left);
+  } else if (right === 'doctor') {
+    const docUser = Object.values(db.users).find((u) => u.role === 'doctor');
+    if (docUser && docUser.mobile !== selfMobile) peerMobiles.push(docUser.mobile);
+  } else if (right && right.includes(':')) {
+    const m = right.split(':')[1];
+    if (m && m !== selfMobile) peerMobiles.push(m);
+  } else if (right === 'staff' || right === 'pharmacy') {
+    Object.values(db.users)
+      .filter((u) => u.role === right && u.mobile !== selfMobile)
+      .forEach((u) => peerMobiles.push(u.mobile));
+  }
+
+  let peerReadAt = '';
+  let peerDeliveredAt = '';
+  peerMobiles.forEach((pm) => {
+    const rec = db.readReceipts?.[pm] || {};
+    const r = rec[chatId] || '';
+    const d = rec.delivered?.[chatId] || '';
+    if (r && (!peerReadAt || r > peerReadAt)) peerReadAt = r;
+    if (d && (!peerDeliveredAt || d > peerDeliveredAt)) peerDeliveredAt = d;
+  });
+  if (peerReadAt && (!peerDeliveredAt || peerReadAt > peerDeliveredAt)) {
+    peerDeliveredAt = peerReadAt;
+  }
+  return { peerDeliveredAt, peerReadAt };
+}
+
 function buildUserChats(db, user) {
   const team = getTeamMap(db);
   const staffList = Object.values(team).filter((t) => t.role === 'staff');
   const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
   const patients = Object.values(db.users).filter((u) => u.role === 'patient');
   const userReads = db.readReceipts[user.mobile] || {};
+  const userDelivered = userReads.delivered || {};
   const archivedChats = db.archivedChats[user.mobile] || {};
 
   const chatMap = new Map();
 
   const ensureChat = (chatId, canPost, name = '') => {
     if (!chatMap.has(chatId)) {
+      const { peerDeliveredAt, peerReadAt } = getPeerReceiptTimes(db, chatId, user.mobile);
       chatMap.set(chatId, {
         chat: chatId,
         canPost,
@@ -150,6 +184,11 @@ function buildUserChats(db, user) {
         text: '',
         time: '',
         unreadCount: 0,
+        myDeliveredAt: userDelivered[chatId] || userReads[chatId] || '',
+        ...getPeerReceiptTimes(db, chatId, user.mobile),
+        myDeliveredAt: userDelivered[chatId] || userReads[chatId] || '',
+        peerDeliveredAt,
+        peerReadAt,
         peerAvailable: isPeerAvailable(db, chatId, user),
         archived: Boolean(archivedChats[chatId]),
       });
@@ -295,13 +334,32 @@ export async function localApiCall(payload) {
     return { available: user.available };
   }
 
+  if (action === 'markDelivered') {
+    const deliveredMap = payload.deliveredMap || {};
+    const entries = Object.entries(deliveredMap).filter(([k, v]) => k && v);
+    if (!entries.length) return { ok: true };
+    if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
+    if (!db.readReceipts[user.mobile].delivered) db.readReceipts[user.mobile].delivered = {};
+    entries.forEach(([chatId, time]) => {
+      const prev = db.readReceipts[user.mobile].delivered[chatId] || '';
+      if (!prev || time > prev) {
+        db.readReceipts[user.mobile].delivered[chatId] = time;
+      }
+    });
+    saveDb(db);
+    return { ok: true };
+  }
+
   if (action === 'markRead') {
     const { chats } = buildUserChats(db, user);
     if (!chats.some((c) => c.chat === payload.chat)) {
       throw new Error('Access denied: you are not a participant in this conversation.');
     }
     if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
-    db.readReceipts[user.mobile][payload.chat] = new Date().toISOString();
+    if (!db.readReceipts[user.mobile].delivered) db.readReceipts[user.mobile].delivered = {};
+    const nowIso = new Date().toISOString();
+    db.readReceipts[user.mobile][payload.chat] = nowIso;
+    db.readReceipts[user.mobile].delivered[payload.chat] = nowIso;
     saveDb(db);
     return { ok: true };
   }

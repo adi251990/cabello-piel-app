@@ -270,4 +270,88 @@ describe('ChatWindow', () => {
     expect(onTyping).toHaveBeenCalledWith('9876543210|doctor', false);
     resolveSend();
   });
+
+  it('sends message on Enter key press even on narrow/mobile viewports', async () => {
+    const user = userEvent.setup();
+    const onSendMessage = vi.fn().mockResolvedValue(undefined);
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 375,
+    });
+
+    try {
+      renderChatWindow({
+        role: 'patient',
+        canPost: true,
+        extraProps: { onSendMessage },
+      });
+
+      const composer = screen.getByPlaceholderText(/Type a message/i);
+      await user.type(composer, 'Hello via Enter{Enter}');
+
+      await waitFor(() => {
+        expect(onSendMessage).toHaveBeenCalledWith(
+          '9876543210|doctor',
+          'Hello via Enter',
+          undefined,
+          null
+        );
+      });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      });
+    }
+  });
+
+  it('renders single grey tick for sent, double grey ticks for delivered, and double blue ticks for read', () => {
+    sessionStorage.setItem(
+      'cpchat',
+      JSON.stringify({
+        mobile: '9876543210',
+        name: 'Aarav Sharma',
+        role: 'patient',
+        token: 't',
+      })
+    );
+
+    const t1 = '2026-12-01T10:00:00.000Z';
+    const t2 = '2026-12-01T10:05:00.000Z';
+    const t3 = '2026-12-01T10:10:00.000Z';
+
+    render(
+      <AuthProvider>
+        <ChatWindow
+          chat={{
+            chat: '9876543210|doctor',
+            name: 'Aarav Sharma',
+            canPost: true,
+            peerReadAt: t1,
+            peerDeliveredAt: t2,
+          }}
+          team={{}}
+          messages={[
+            { id: 'm1', from: '9876543210', name: 'Aarav Sharma', role: 'patient', text: 'Read msg', time: t1 },
+            { id: 'm2', from: '9876543210', name: 'Aarav Sharma', role: 'patient', text: 'Delivered msg', time: t2 },
+            { id: 'm3', from: '9876543210', name: 'Aarav Sharma', role: 'patient', text: 'Sent msg', time: t3 },
+          ]}
+          hasMore={false}
+          loadingMsgs={false}
+          loadingOlder={false}
+          onLoadOlder={vi.fn()}
+          onBack={vi.fn()}
+          onSendMessage={vi.fn().mockResolvedValue(undefined)}
+          onRefreshMsgs={vi.fn()}
+        />
+      </AuthProvider>
+    );
+
+    expect(screen.getByLabelText('Read')).toHaveClass('tick-read');
+    expect(screen.getByLabelText('Delivered')).toHaveClass('tick-delivered');
+    expect(screen.getByLabelText('Sent')).toHaveClass('tick-sent');
+  });
 });

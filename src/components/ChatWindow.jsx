@@ -15,6 +15,8 @@ import {
   Trash2,
   Reply,
   Smile,
+  Check,
+  CheckCheck,
 } from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
 import { fetchDriveFileUrl, prepareAttachment, blobToBase64 } from '../services/api';
@@ -434,9 +436,11 @@ export default function ChatWindow({
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 760) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
       e.preventDefault();
-      handleSend();
+      if (!isRecording) {
+        handleSend();
+      }
     }
   };
 
@@ -609,11 +613,28 @@ export default function ChatWindow({
                     </>
                   )}
                   <time className="msg-time">
-                    {new Date(m.time).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                    {m.pending ? ' · Sending…' : ''}
+                    <span>
+                      {new Date(m.time).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                      {m.pending ? ' · Sending…' : ''}
+                    </span>
+                    {isMe && !isDeleted && (
+                      m.pending ? (
+                        <Check size={13} className="msg-tick tick-sent" aria-label="Sent" />
+                      ) : chat.peerReadAt && chat.peerReadAt >= m.time ? (
+                        <CheckCheck size={13} className="msg-tick tick-read" aria-label="Read" />
+                      ) : chat.peerDeliveredAt && chat.peerDeliveredAt >= m.time ? (
+                        <CheckCheck
+                          size={13}
+                          className="msg-tick tick-delivered"
+                          aria-label="Delivered"
+                        />
+                      ) : (
+                        <Check size={13} className="msg-tick tick-sent" aria-label="Sent" />
+                      )
+                    )}
                   </time>
                   {!isDeleted && Array.isArray(m.reactions) && m.reactions.length > 0 && (
                     <div className="message-reactions" aria-label="Message reactions">

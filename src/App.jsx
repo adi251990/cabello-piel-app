@@ -68,6 +68,7 @@ function ChatAppShell() {
 
   const prevUnreadTotalRef = useRef(0);
   const activeChatIdRef = useRef(null);
+  const lastAckedDeliveredRef = useRef({});
   const resizeStartRef = useRef(null);
   const sidebarWidthRef = useRef(sidebarWidth);
 
@@ -142,6 +143,28 @@ function ChatAppShell() {
     return chats.find((c) => c.chat === activeChatId) || activeChatFallback;
   }, [activeChatId, chats, activeChatFallback]);
 
+  const ackDeliveredChats = useCallback(
+    (nextChats) => {
+      if (!session || !Array.isArray(nextChats) || !nextChats.length) return;
+      const deliveredMap = {};
+      nextChats.forEach((c) => {
+        if (
+          c.unreadCount > 0 &&
+          c.time &&
+          (!c.myDeliveredAt || c.time > c.myDeliveredAt) &&
+          (!lastAckedDeliveredRef.current[c.chat] || c.time > lastAckedDeliveredRef.current[c.chat])
+        ) {
+          deliveredMap[c.chat] = c.time;
+          lastAckedDeliveredRef.current[c.chat] = c.time;
+        }
+      });
+      if (Object.keys(deliveredMap).length > 0) {
+        apiCall({ a: 'markDelivered', deliveredMap }, session).catch(() => {});
+      }
+    },
+    [session]
+  );
+
   const loadList = useCallback(async () => {
     if (!session) return;
     try {
@@ -149,6 +172,7 @@ function ChatAppShell() {
       const nextChats = res.chats || [];
       setTeam(res.team || {});
       setChats(nextChats);
+      ackDeliveredChats(nextChats);
 
       const totalUnread = nextChats.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
       if (totalUnread > prevUnreadTotalRef.current && soundEnabled) {
@@ -263,6 +287,7 @@ function ChatAppShell() {
       setTypingUsers([]);
       setHasMore(false);
       prevUnreadTotalRef.current = 0;
+      lastAckedDeliveredRef.current = {};
       return;
     }
     loadList();
@@ -270,6 +295,7 @@ function ChatAppShell() {
       const unsubChats = subscribeLiveChats(session, ({ chats: nextChats, team: nextTeam }) => {
         setTeam(nextTeam || {});
         setChats(nextChats || []);
+        ackDeliveredChats(nextChats || []);
         const totalUnread = (nextChats || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0);
         if (totalUnread > prevUnreadTotalRef.current && soundEnabled) {
           playNotificationChime();

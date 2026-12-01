@@ -185,4 +185,40 @@ describe('Local chat message actions', () => {
     const afterSend = await localApiCall({ a: 'getTyping', ...doctor, chat });
     expect(afterSend.typingUsers).toEqual([]);
   });
+
+  it('tracks delivered vs read receipts separately per chat', async () => {
+    const doctor = await localApiCall({ a: 'login', mobile: '9999999999', pin: '1234' });
+    const patient = await localApiCall({
+      a: 'login',
+      mobile: '9876543210',
+      pin: '4321',
+      name: 'Aarav Sharma',
+    });
+    const chat = `${patient.mobile}|doctor`;
+
+    await localApiCall({ a: 'send', ...patient, chat, text: 'Hello Doctor' });
+    let patientList = await localApiCall({ a: 'list', ...patient });
+    let thread = patientList.chats.find((c) => c.chat === chat);
+    expect(thread.peerDeliveredAt).toBe('');
+    expect(thread.peerReadAt).toBe('');
+
+    const doctorList = await localApiCall({ a: 'list', ...doctor });
+    const doctorThread = doctorList.chats.find((c) => c.chat === chat);
+    await localApiCall({
+      a: 'markDelivered',
+      ...doctor,
+      deliveredMap: { [chat]: doctorThread.time },
+    });
+
+    patientList = await localApiCall({ a: 'list', ...patient });
+    thread = patientList.chats.find((c) => c.chat === chat);
+    expect(thread.peerDeliveredAt).toBe(doctorThread.time);
+    expect(thread.peerReadAt).toBe('');
+
+    await localApiCall({ a: 'markRead', ...doctor, chat });
+    patientList = await localApiCall({ a: 'list', ...patient });
+    thread = patientList.chats.find((c) => c.chat === chat);
+    expect(thread.peerReadAt >= doctorThread.time).toBe(true);
+    expect(thread.peerDeliveredAt >= doctorThread.time).toBe(true);
+  });
 });
