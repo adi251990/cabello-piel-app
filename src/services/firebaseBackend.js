@@ -610,14 +610,11 @@ function canUserPostInChat(chatId, user) {
     return { ok: true, archived: Boolean(payload.archived) };
   }
 
-  if (action === 'deleteArchivedChat') {
+  if (action === 'deleteChat' || action === 'deleteArchivedChat') {
     if (user.role !== 'doctor') throw new Error('Doctor access only.');
-    const [patientMobile, channel] = String(payload.chat || '').split('|');
-    if (channel !== 'doctor' || !patientMobile || patientMobile.length !== 10) {
-      throw new Error('Only a patient’s Doctor conversation can be permanently deleted.');
-    }
-    if (!user.archivedChats?.[payload.chat]) {
-      throw new Error('Archive this conversation first before deleting it permanently.');
+    const [left, right] = String(payload.chat || '').split('|');
+    if (!left || !right) {
+      throw new Error('Invalid conversation.');
     }
     const msgsSnap = await getDocs(
       query(collection(db, 'messages'), where('chat', '==', payload.chat))

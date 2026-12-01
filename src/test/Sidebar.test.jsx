@@ -179,14 +179,23 @@ describe('Sidebar', () => {
     expect(onArchiveChat).toHaveBeenCalledWith('9123456789|doctor', false);
   });
 
-  it('calls onDeleteArchivedChat when Doctor clicks permanent delete on an archived chat', async () => {
+  it('calls onDeleteChat when Doctor clicks permanent delete on any active or archived chat', async () => {
     const user = userEvent.setup();
     const onArchiveChat = vi.fn();
-    const onDeleteArchivedChat = vi.fn();
+    const onDeleteChat = vi.fn();
     renderSidebar({
       onArchiveChat,
-      onDeleteArchivedChat,
+      onDeleteChat,
       chats: [
+        {
+          chat: 'doctor|staff:8888888888',
+          canPost: true,
+          text: 'Schedule updated',
+          time: new Date().toISOString(),
+          unreadCount: 0,
+          peerAvailable: true,
+          archived: false,
+        },
         {
           chat: '9123456789|doctor',
           name: 'Meera Shah',
@@ -200,11 +209,19 @@ describe('Sidebar', () => {
       ],
     });
 
+    await user.click(
+      screen.getByRole('button', { name: /Delete chat permanently for Doctor ↔ Staff: Clinic Reception/i })
+    );
+    expect(onDeleteChat).toHaveBeenCalledWith(
+      'doctor|staff:8888888888',
+      'Doctor ↔ Staff: Clinic Reception'
+    );
+
     await user.click(screen.getByRole('button', { name: 'Archived' }));
     await user.click(
-      screen.getByRole('button', { name: /Delete archived chat permanently for Meera Shah/i })
+      screen.getByRole('button', { name: /Delete chat permanently for Meera Shah/i })
     );
-    expect(onDeleteArchivedChat).toHaveBeenCalledWith(
+    expect(onDeleteChat).toHaveBeenCalledWith(
       '9123456789|doctor',
       'Meera Shah (9123456789) ↔ Doctor'
     );

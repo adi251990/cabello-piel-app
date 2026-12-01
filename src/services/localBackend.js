@@ -328,22 +328,16 @@ export async function localApiCall(payload) {
     return { ok: true, archived: Boolean(payload.archived) };
   }
 
-  if (action === 'deleteArchivedChat') {
+  if (action === 'deleteChat' || action === 'deleteArchivedChat') {
     if (user.role !== 'doctor') throw new Error('Doctor access only.');
-    const [patientMobile, channel] = String(payload.chat || '').split('|');
-    if (
-      channel !== 'doctor' ||
-      db.users[patientMobile]?.role !== 'patient' ||
-      !buildUserChats(db, user).chats.some((chat) => chat.chat === payload.chat)
-    ) {
-      throw new Error('Only a patient’s Doctor conversation can be permanently deleted.');
-    }
-    if (!db.archivedChats?.[user.mobile]?.[payload.chat]) {
-      throw new Error('Archive this conversation first before deleting it permanently.');
+    if (!buildUserChats(db, user).chats.some((chat) => chat.chat === payload.chat)) {
+      throw new Error('Conversation not found.');
     }
     const beforeCount = db.messages.length;
     db.messages = db.messages.filter((m) => m.chat !== payload.chat);
-    delete db.archivedChats[user.mobile][payload.chat];
+    if (db.archivedChats?.[user.mobile]) {
+      delete db.archivedChats[user.mobile][payload.chat];
+    }
     if (db.typing?.[payload.chat]) {
       delete db.typing[payload.chat];
     }

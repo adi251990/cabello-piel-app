@@ -222,7 +222,7 @@ describe('Local chat message actions', () => {
     expect(thread.peerDeliveredAt >= doctorThread.time).toBe(true);
   });
 
-  it('lets Doctor permanently delete an archived patient chat and its messages', async () => {
+  it('lets Doctor permanently delete any chat and its messages', async () => {
     const doctor = await localApiCall({ a: 'login', mobile: '9999999999', pin: '1234' });
     const patient = await localApiCall({
       a: 'login',
@@ -231,25 +231,24 @@ describe('Local chat message actions', () => {
       name: 'Aarav Sharma',
     });
     const chat = `${patient.mobile}|doctor`;
+    const staffChat = 'doctor|staff:8888888888';
     await localApiCall({ a: 'send', ...patient, chat, text: 'First message' });
     await localApiCall({ a: 'send', ...doctor, chat, text: 'Reply message' });
+    await localApiCall({ a: 'send', ...doctor, chat: staffChat, text: 'Staff note' });
 
     await expect(
-      localApiCall({ a: 'deleteArchivedChat', ...doctor, chat })
-    ).rejects.toThrow(/Archive this conversation first/i);
-
-    await localApiCall({ a: 'archiveChat', ...doctor, chat, archived: true });
-    await expect(
-      localApiCall({ a: 'deleteArchivedChat', ...patient, chat })
+      localApiCall({ a: 'deleteChat', ...patient, chat })
     ).rejects.toThrow('Doctor access only.');
 
-    const res = await localApiCall({ a: 'deleteArchivedChat', ...doctor, chat });
+    const res = await localApiCall({ a: 'deleteChat', ...doctor, chat });
     expect(res.ok).toBe(true);
     expect(res.deletedMessages).toBe(2);
 
-    const fetched = await localApiCall({ a: 'fetch', ...doctor, chat });
-    expect(fetched.msgs).toEqual([]);
-    const doctorList = await localApiCall({ a: 'list', ...doctor });
-    expect(doctorList.chats.find((c) => c.chat === chat).archived).toBe(false);
+    const staffRes = await localApiCall({ a: 'deleteChat', ...doctor, chat: staffChat });
+    expect(staffRes.ok).toBe(true);
+    expect(staffRes.deletedMessages).toBe(1);
+
+    expect((await localApiCall({ a: 'fetch', ...doctor, chat })).msgs).toEqual([]);
+    expect((await localApiCall({ a: 'fetch', ...doctor, chat: staffChat })).msgs).toEqual([]);
   });
 });

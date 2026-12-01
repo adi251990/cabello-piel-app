@@ -450,16 +450,16 @@ function ChatAppShell() {
     }
   };
 
-  const handleDeleteArchivedChat = async (chatId, title = '') => {
+  const handleDeleteChat = async (chatId, title = '') => {
     if (
       !window.confirm(
-        `Permanently delete archived chat${title ? ` with ${title}` : ''}? This will remove all messages and files from the database and cannot be undone.`
+        `Permanently delete chat${title ? ` with ${title}` : ''}? This will remove all messages and files from the database and cannot be undone.`
       )
     ) {
       return;
     }
     try {
-      await apiCall({ a: 'deleteArchivedChat', chat: chatId }, session);
+      await apiCall({ a: 'deleteChat', chat: chatId }, session);
       if (activeChatIdRef.current === chatId) {
         activeChatIdRef.current = null;
         setActiveChatId(null);
@@ -509,7 +509,7 @@ function ChatAppShell() {
         onToggleSound={toggleSound}
         onToggleAvailability={handleToggleAvailability}
         onArchiveChat={handleArchiveChat}
-        onDeleteArchivedChat={handleDeleteArchivedChat}
+        onDeleteChat={handleDeleteChat}
       />
       <div
         className="sidebar-resizer"

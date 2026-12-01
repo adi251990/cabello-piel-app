@@ -32,6 +32,7 @@ export default function Sidebar({
   onToggleSound,
   onToggleAvailability,
   onArchiveChat,
+  onDeleteChat,
   onDeleteArchivedChat,
 }) {
   const { session, logout } = useAuth();
@@ -252,29 +253,31 @@ export default function Sidebar({
                     )}
                   </div>
                 </div>
-                {onArchiveChat && isDoctor && c.chat.split('|')[1] === 'doctor' && (
+                {isDoctor && (onArchiveChat || onDeleteChat || onDeleteArchivedChat) && (
                   <>
-                    <button
-                      type="button"
-                      className="chat-row-action"
-                      aria-label={`${c.archived ? 'Restore' : 'Archive'} chat for ${title}`}
-                      title={c.archived ? 'Restore chat to patient list' : 'Archive chat'}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onArchiveChat(c.chat, !c.archived);
-                      }}
-                    >
-                      {c.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-                    </button>
-                    {c.archived && onDeleteArchivedChat && (
+                    {onArchiveChat && c.chat.split('|')[1] === 'doctor' && (
+                      <button
+                        type="button"
+                        className="chat-row-action"
+                        aria-label={`${c.archived ? 'Restore' : 'Archive'} chat for ${title}`}
+                        title={c.archived ? 'Restore chat to patient list' : 'Archive chat'}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onArchiveChat(c.chat, !c.archived);
+                        }}
+                      >
+                        {c.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                      </button>
+                    )}
+                    {(onDeleteChat || onDeleteArchivedChat) && (
                       <button
                         type="button"
                         className="chat-row-action danger"
-                        aria-label={`Delete archived chat permanently for ${title}`}
-                        title="Delete archived chat permanently"
+                        aria-label={`Delete chat permanently for ${title}`}
+                        title="Delete chat permanently"
                         onClick={(event) => {
                           event.stopPropagation();
-                          onDeleteArchivedChat(c.chat, title);
+                          (onDeleteChat || onDeleteArchivedChat)(c.chat, title);
                         }}
                       >
                         <Trash2 size={15} />
