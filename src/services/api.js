@@ -1,4 +1,5 @@
 import { localApiCall } from './localBackend';
+import { getCachedFile, putCachedFile, base64ToBlob } from './fileCacheDb';
 
 export const CLINIC_WEBSITE = 'https://www.drprashantinnarkar.com';
 export const CLINIC_WEBSITE_LABEL = 'www.drprashantinnarkar.com';
@@ -30,7 +31,6 @@ export async function apiCall(payload, session = null) {
     ? { ...payload, mobile: session.mobile, token: session.token }
     : payload;
 
-  // Use remote backend when VITE_API_URL is configured; otherwise run standalone web app storage
   if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(API_URL)) {
     try {
       return await localApiCall(fullPayload);
@@ -109,19 +109,34 @@ export async function prepareAttachment(file) {
   throw new Error('Only skin/hair photos (images) and lab test reports (PDF) can be sent.');
 }
 
-const fileBlobCache = new Map();
+// Direct media streaming + IndexedDB offline blob cache (replaces localStorage for files)
+const activeObjectUrls = new Map();
 
-export async function fetchDriveFileUrl(fileId, session) {
-  if (fileBlobCache.has(fileId)) {
-    return fileBlobCache.get(fileId);
+export async function fetchDriveFileUrl(fileId, session, directUrl = '') {
+  if (directUrl) return directUrl;
+  if (activeObjectUrls.has(fileId)) {
+    return activeObjectUrls.get(fileId);
   }
+
+  // 1. Check IndexedDB offline cache first
+  const cached = await getCachedFile(fileId).catch(() => null);
+  if (cached?.blob) {
+    const url = URL.createObjectURL(cached.blob);
+    activeObjectUrls.set(fileId, url);
+    return url;
+  }
+
+  // 2. Fetch from backend (direct URL, Blob, or base64 fallback) and cache in IndexedDB
   const res = await apiCall({ a: 'file', id: fileId }, session);
-  const bin = atob(res.b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
+  if (res.url) return res.url;
+
+  const blob = res.blob || base64ToBlob(res.b64, res.mime);
+  if (res.b64) {
+    putCachedFile(fileId, { b64: res.b64, mime: res.mime, name: res.name || fileId }).catch(
+      () => {}
+    );
   }
-  const blobUrl = URL.createObjectURL(new Blob([bytes], { type: res.mime }));
-  fileBlobCache.set(fileId, blobUrl);
+  const blobUrl = URL.createObjectURL(blob);
+  activeObjectUrls.set(fileId, blobUrl);
   return blobUrl;
 }

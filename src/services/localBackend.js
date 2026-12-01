@@ -1,3 +1,5 @@
+import { putCachedFile, getCachedFile, countCachedFiles } from './fileCacheDb.js';
+
 const DB_KEY = 'cpchat_local_db_v1';
 
 function defaultDb() {
@@ -26,7 +28,7 @@ function defaultDb() {
       },
     },
     messages: [],
-    files: {},
+    readReceipts: {}, // { [mobile]: { [chatId]: isoTimestamp } }
     settings: {
       g: '#0e6232',
       p: '#6b214f',
@@ -46,7 +48,9 @@ function loadDb() {
       localStorage.setItem(DB_KEY, JSON.stringify(db));
       return db;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!parsed.readReceipts) parsed.readReceipts = {};
+    return parsed;
   } catch {
     return defaultDb();
   }
@@ -58,7 +62,7 @@ function saveDb(db) {
   } catch (err) {
     if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
       throw new Error(
-        'Browser storage is full. Please download a backup and clear old attachments, or connect Google Drive.'
+        'Browser storage is full. Please download a backup and clear old messages.'
       );
     }
     throw err;
@@ -80,12 +84,20 @@ function buildUserChats(db, user) {
   const staffList = Object.values(team).filter((t) => t.role === 'staff');
   const pharmList = Object.values(team).filter((t) => t.role === 'pharmacy');
   const patients = Object.values(db.users).filter((u) => u.role === 'patient');
+  const userReads = db.readReceipts[user.mobile] || {};
 
   const chatMap = new Map();
 
   const ensureChat = (chatId, canPost, name = '') => {
     if (!chatMap.has(chatId)) {
-      chatMap.set(chatId, { chat: chatId, canPost, name, text: '', time: '' });
+      chatMap.set(chatId, {
+        chat: chatId,
+        canPost,
+        name,
+        text: '',
+        time: '',
+        unreadCount: 0,
+      });
     }
   };
 
@@ -131,6 +143,10 @@ function buildUserChats(db, user) {
       const entry = chatMap.get(m.chat);
       entry.text = m.text || (m.fileName ? `📎 ${m.fileName}` : '');
       entry.time = m.time;
+      const lastRead = userReads[m.chat] || '';
+      if (m.from !== user.mobile && (!lastRead || m.time > lastRead)) {
+        entry.unreadCount += 1;
+      }
     }
   });
 
@@ -190,14 +206,33 @@ export async function localApiCall(payload) {
     return buildUserChats(db, user);
   }
 
+  if (action === 'markRead') {
+    if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
+    db.readReceipts[user.mobile][payload.chat] = new Date().toISOString();
+    saveDb(db);
+    return { ok: true };
+  }
+
   if (action === 'fetch') {
     const { chats } = buildUserChats(db, user);
     const target = chats.find((c) => c.chat === payload.chat);
     if (!target) {
       throw new Error('Access denied: you are not a participant in this conversation.');
     }
-    const msgs = db.messages.filter((m) => m.chat === payload.chat);
-    return { msgs, canPost: target.canPost };
+    const allMsgs = db.messages.filter((m) => m.chat === payload.chat);
+    const limit = Number(payload.limit) > 0 ? Number(payload.limit) : 30;
+    const before = payload.before || '';
+
+    const filtered = before ? allMsgs.filter((m) => m.time < before) : allMsgs;
+    const hasMore = filtered.length > limit;
+    const msgs = hasMore ? filtered.slice(filtered.length - limit) : filtered;
+
+    return {
+      msgs,
+      canPost: target.canPost,
+      hasMore,
+      totalCount: allMsgs.length,
+    };
   }
 
   if (action === 'send') {
@@ -222,8 +257,9 @@ export async function localApiCall(payload) {
       fileId = `f_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       fileName = payload.file.name;
       mime = payload.file.mime;
-      db.files[fileId] = { b64: payload.file.b64, mime, name: fileName };
+      await putCachedFile(fileId, { b64: payload.file.b64, mime, name: fileName });
     }
+    const nowIso = new Date().toISOString();
     db.messages.push({
       chat: payload.chat,
       from: user.mobile,
@@ -233,16 +269,23 @@ export async function localApiCall(payload) {
       fileId,
       fileName,
       mime,
-      time: new Date().toISOString(),
+      time: nowIso,
     });
+    if (!db.readReceipts[user.mobile]) db.readReceipts[user.mobile] = {};
+    db.readReceipts[user.mobile][payload.chat] = nowIso;
     saveDb(db);
     return { ok: true };
   }
 
   if (action === 'file') {
-    const f = db.files[payload.id];
-    if (!f) throw new Error('File not found.');
-    return { b64: f.b64, mime: f.mime, name: f.name };
+    const cached = await getCachedFile(payload.id);
+    if (!cached) throw new Error('File not found in offline cache.');
+    return {
+      blob: cached.blob || null,
+      b64: cached.b64 || '',
+      mime: cached.mime,
+      name: cached.name,
+    };
   }
 
   if (action === 'settings') {
@@ -336,6 +379,7 @@ export async function localApiCall(payload) {
 
   if (action === 'backup') {
     const folder = `Cabello-Piel-Backup-${new Date().toISOString().slice(0, 10)}`;
+    const fileCount = await countCachedFiles();
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -343,7 +387,7 @@ export async function localApiCall(payload) {
     a.click();
     return {
       messages: db.messages.length,
-      files: Object.keys(db.files).length,
+      files: fileCount,
       folder,
     };
   }

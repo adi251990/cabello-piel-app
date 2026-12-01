@@ -1,5 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Settings, UserCog, LogOut, Globe, Eye } from 'lucide-react';
+import {
+  Search,
+  Settings,
+  UserCog,
+  LogOut,
+  Globe,
+  Eye,
+  Bell,
+  BellOff,
+} from 'lucide-react';
 import { useAuth, ROLE_LABELS } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { CLINIC_WEBSITE, CLINIC_WEBSITE_LABEL } from '../services/api';
@@ -16,6 +25,8 @@ export default function Sidebar({
   activeChatId,
   onSelectChat,
   onOpenAdmin,
+  soundEnabled,
+  onToggleSound,
 }) {
   const { session, logout } = useAuth();
   const { settings } = useSettings();
@@ -71,6 +82,14 @@ export default function Sidebar({
           <b>{session.name}</b>
           <small>{roleText}</small>
         </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onToggleSound}
+          title={soundEnabled ? 'Mute notifications' : 'Enable notifications'}
+        >
+          {soundEnabled ? <Bell size={14} /> : <BellOff size={14} />}
+        </button>
         <button
           type="button"
           className="icon-btn"
@@ -140,6 +159,7 @@ export default function Sidebar({
             const title = getChatDisplayName(c, session.role, team);
             const isActive = activeChatId === c.chat;
             const isGreen = c.chat.includes('doctor') || !c.canPost;
+            const unread = c.unreadCount || 0;
             return (
               <div
                 key={c.chat}
@@ -154,14 +174,19 @@ export default function Sidebar({
                     <b>{title}</b>
                     {c.time && <time>{formatShortTime(c.time)}</time>}
                   </div>
-                  <div className="chat-row-preview">
-                    {!c.canPost && (
-                      <Eye
-                        size={11}
-                        style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }}
-                      />
+                  <div className="chat-row-bottom">
+                    <div className="chat-row-preview">
+                      {!c.canPost && (
+                        <Eye
+                          size={11}
+                          style={{ display: 'inline', verticalAlign: '-1px', marginRight: 4 }}
+                        />
+                      )}
+                      {c.text || 'No messages yet'}
+                    </div>
+                    {unread > 0 && !isActive && (
+                      <span className="unread-badge">{unread > 99 ? '99+' : unread}</span>
                     )}
-                    {c.text || 'No messages yet'}
                   </div>
                 </div>
               </div>

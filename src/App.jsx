@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { apiCall } from './services/api';
@@ -6,6 +6,29 @@ import LoginScreen from './components/LoginScreen';
 import Sidebar from './components/Sidebar';
 import ChatWindow from './components/ChatWindow';
 import AdminModal from './components/AdminModal';
+
+const PAGE_SIZE = 30;
+
+function playNotificationChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1174, ctx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.22);
+  } catch {
+    // Ignore autoplay restrictions
+  }
+}
 
 function ChatAppShell() {
   const { session } = useAuth();
@@ -15,8 +38,26 @@ function ChatAppShell() {
   const [activeChatId, setActiveChatId] = useState(null);
   const [activeChatFallback, setActiveChatFallback] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => localStorage.getItem('cpchat_sound') !== 'off'
+  );
+
+  const prevUnreadTotalRef = useRef(0);
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem('cpchat_sound', next ? 'on' : 'off');
+      if (next && 'Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      return next;
+    });
+  };
 
   const activeChat = useMemo(() => {
     if (!activeChatId) return null;
@@ -27,28 +68,81 @@ function ChatAppShell() {
     if (!session) return;
     try {
       const res = await apiCall({ a: 'list' }, session);
+      const nextChats = res.chats || [];
       setTeam(res.team || {});
-      setChats(res.chats || []);
+      setChats(nextChats);
+
+      const totalUnread = nextChats.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+      if (totalUnread > prevUnreadTotalRef.current && soundEnabled) {
+        playNotificationChime();
+        if (
+          document.hidden &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          new Notification('Cabello-Piel Clinic Chat', {
+            body: `You have ${totalUnread} unread message${totalUnread > 1 ? 's' : ''}.`,
+            icon: './clinic-logo.jpg',
+          });
+        }
+      }
+      prevUnreadTotalRef.current = totalUnread;
     } catch {
       // Transient polling errors ignored
     }
-  }, [session]);
+  }, [session, soundEnabled]);
+
+  const markChatRead = useCallback(
+    async (chatId) => {
+      if (!session || !chatId) return;
+      try {
+        await apiCall({ a: 'markRead', chat: chatId }, session);
+        setChats((prev) =>
+          prev.map((c) => (c.chat === chatId ? { ...c, unreadCount: 0 } : c))
+        );
+      } catch {
+        // Ignore if remote backend does not implement markRead
+      }
+    },
+    [session]
+  );
 
   const loadMessages = useCallback(
     async (chatId) => {
       if (!session || !chatId) return;
       setLoadingMsgs(true);
       try {
-        const res = await apiCall({ a: 'fetch', chat: chatId }, session);
+        const res = await apiCall({ a: 'fetch', chat: chatId, limit: PAGE_SIZE }, session);
         setMessages(res.msgs || []);
+        setHasMore(Boolean(res.hasMore));
+        markChatRead(chatId);
       } catch {
         // Ignore transient errors
       } finally {
         setLoadingMsgs(false);
       }
     },
-    [session]
+    [session, markChatRead]
   );
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!session || !activeChatId || !messages.length || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const oldestTime = messages[0].time;
+      const res = await apiCall(
+        { a: 'fetch', chat: activeChatId, limit: PAGE_SIZE, before: oldestTime },
+        session
+      );
+      const older = res.msgs || [];
+      setMessages((prev) => [...older, ...prev]);
+      setHasMore(Boolean(res.hasMore));
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [session, activeChatId, messages, loadingOlder]);
 
   useEffect(() => {
     if (!session) {
@@ -56,6 +150,8 @@ function ChatAppShell() {
       setActiveChatFallback(null);
       setChats([]);
       setMessages([]);
+      setHasMore(false);
+      prevUnreadTotalRef.current = 0;
       return;
     }
     loadList();
@@ -67,7 +163,6 @@ function ChatAppShell() {
       }
     }, 6000);
 
-    // Instant cross-tab sync when testing Doctor + Patient in two tabs
     const onStorage = (e) => {
       if (e.key === 'cpchat_local_db_v1') {
         loadList();
@@ -89,11 +184,12 @@ function ChatAppShell() {
     setActiveChatId(chatObj.chat);
     setActiveChatFallback(chatObj);
     setMessages([]);
+    setHasMore(false);
     loadMessages(chatObj.chat);
   };
 
   const handleSendMessage = async (chatId, text, file) => {
-    await apiCall({ a: "send", chat: chatId, text, file }, session);
+    await apiCall({ a: 'send', chat: chatId, text, file }, session);
     await Promise.all([loadMessages(chatId), loadList()]);
   };
 
@@ -109,12 +205,17 @@ function ChatAppShell() {
         activeChatId={activeChat?.chat}
         onSelectChat={handleSelectChat}
         onOpenAdmin={() => setShowAdmin(true)}
+        soundEnabled={soundEnabled}
+        onToggleSound={toggleSound}
       />
       <ChatWindow
         chat={activeChat}
         team={team}
         messages={messages}
+        hasMore={hasMore}
         loadingMsgs={loadingMsgs}
+        loadingOlder={loadingOlder}
+        onLoadOlder={loadOlderMessages}
         onBack={() => {
           setActiveChatId(null);
           setActiveChatFallback(null);

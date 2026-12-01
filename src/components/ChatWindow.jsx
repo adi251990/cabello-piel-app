@@ -15,13 +15,17 @@ import { fetchDriveFileUrl, prepareAttachment } from '../services/api';
 import { getChatDisplayName, formatDateDivider } from '../utils/chatHelpers';
 import AppointmentComposerModal from './AppointmentComposerModal';
 
-function DriveImage({ fileId, fileName, session, onPreview }) {
-  const [url, setUrl] = useState(null);
+function DriveImage({ fileId, fileUrl, fileName, session, onPreview }) {
+  const [url, setUrl] = useState(fileUrl || null);
   const [err, setErr] = useState(false);
 
   useEffect(() => {
+    if (fileUrl) {
+      setUrl(fileUrl);
+      return;
+    }
     let mounted = true;
-    fetchDriveFileUrl(fileId, session)
+    fetchDriveFileUrl(fileId, session, fileUrl)
       .then((u) => {
         if (mounted) setUrl(u);
       })
@@ -31,7 +35,7 @@ function DriveImage({ fileId, fileName, session, onPreview }) {
     return () => {
       mounted = false;
     };
-  }, [fileId, session]);
+  }, [fileId, fileUrl, session]);
 
   if (err) return <span style={{ fontSize: 12, color: '#b00020' }}>⚠ Could not load image</span>;
   if (!url) {
@@ -64,14 +68,14 @@ function DriveImage({ fileId, fileName, session, onPreview }) {
   );
 }
 
-function DrivePdfLink({ fileId, fileName, session }) {
+function DrivePdfLink({ fileId, fileUrl, fileName, session }) {
   const [opening, setOpening] = useState(false);
 
   const handleOpen = async (e) => {
     e.preventDefault();
     setOpening(true);
     try {
-      const url = await fetchDriveFileUrl(fileId, session);
+      const url = await fetchDriveFileUrl(fileId, session, fileUrl);
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
       alert(err.message || 'Could not open PDF report.');
@@ -92,7 +96,10 @@ export default function ChatWindow({
   chat,
   team,
   messages,
+  hasMore,
   loadingMsgs,
+  loadingOlder,
+  onLoadOlder,
   onBack,
   onSendMessage,
   onRefreshMsgs,
@@ -106,10 +113,8 @@ export default function ChatWindow({
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
-
   const messagesAreaRef = useRef(null);
 
-  // Clear staged attachment & modal state when switching between patients/chats
   useEffect(() => {
     setText('');
     setStagedFile(null);
@@ -118,7 +123,6 @@ export default function ChatWindow({
     setDragOver(false);
   }, [chat?.chat]);
 
-  // Auto-scroll only when switching chats or already near the bottom
   useEffect(() => {
     const el = messagesAreaRef.current;
     if (!el) return;
@@ -217,7 +221,7 @@ export default function ChatWindow({
           <small>
             {!chat.canPost
               ? 'View-only supervisory access'
-              : 'Synced to Clinic Google Drive'}
+              : 'Offline-cached & Clinic Drive ready'}
           </small>
         </div>
         <button
@@ -231,6 +235,17 @@ export default function ChatWindow({
       </header>
 
       <div className="messages-area" ref={messagesAreaRef}>
+        {hasMore && (
+          <button
+            type="button"
+            className="load-older-btn"
+            onClick={onLoadOlder}
+            disabled={loadingOlder}
+          >
+            {loadingOlder ? 'Loading older messages…' : 'Load older messages'}
+          </button>
+        )}
+
         {messages.length === 0 ? (
           <div className="empty-state">
             No messages yet.{chat.canPost ? ' Say hello 👋' : ''}
@@ -254,6 +269,7 @@ export default function ChatWindow({
                   {m.fileId && /^image/.test(m.mime) && (
                     <DriveImage
                       fileId={m.fileId}
+                      fileUrl={m.fileUrl}
                       fileName={m.fileName}
                       session={session}
                       onPreview={setLightboxUrl}
@@ -262,6 +278,7 @@ export default function ChatWindow({
                   {m.fileId && !/^image/.test(m.mime) && (
                     <DrivePdfLink
                       fileId={m.fileId}
+                      fileUrl={m.fileUrl}
                       fileName={m.fileName}
                       session={session}
                     />
